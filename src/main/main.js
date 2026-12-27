@@ -762,9 +762,9 @@ const api = {
       const q = await dialog.showMessageBox(W.settings, { type: 'warning', buttons: ['Importer sans ces raccourcis', 'Tout importer', 'Annuler'], cancelId: 2, defaultId: 0, title: 'Nacre', message: 'Ce profil contient des raccourcis qui ouvrent des programmes ou écrivent du texte.', detail: risky.slice(0, 8).map((s) => `${s.keys} → ${label(s.action)} : ${String(s.arg).slice(0, 80)}`).join('\n') });
       if (q.response === 2) return null; if (q.response === 0) d.shortcuts = d.shortcuts.filter((s) => !risky.includes(s));
     }
-    cfg.replace({ ...d, enabled: c().enabled, welcomed: true }); onConfig(true); return 'ok';
+    cfg.replace({ ...d, enabled: c().enabled, welcomed: true, tour: c().tour }); onConfig(true); return 'ok';
   },
-  reset: async (section) => { if (section && DEFAULTS[section]) { cfg.data[section] = clone(DEFAULTS[section]); if (section === 'dock') cfg.data.dock.pins = null; } else cfg.replace({ enabled: c().enabled, welcomed: true }); cfg.saveSoon(); onConfig(true); if (!c().dock.pins) loadApps(); return c(); },
+  reset: async (section) => { if (section && DEFAULTS[section]) { cfg.data[section] = clone(DEFAULTS[section]); if (section === 'dock') cfg.data.dock.pins = null; } else cfg.replace({ enabled: c().enabled, welcomed: true, tour: c().tour }); cfg.saveSoon(); onConfig(true); if (!c().dock.pins) loadApps(); return c(); },
   'open-log': () => shell.openPath(logFile()),
   window: (op, w) => { if (op === 'min') w.minimize(); if (op === 'max') w.isMaximized() ? w.unmaximize() : w.maximize(); if (op === 'close') w.close(); }
 };

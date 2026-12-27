@@ -1,5 +1,5 @@
 import { $, api, on, start, store } from '../lib/page.js';
-import { icon, LOGO, esc } from '../lib/icons.js';
+import { icon, art, LOGO, esc } from '../lib/icons.js';
 import { Glass } from '../lib/glass.js';
 import { Wall, quad, timeOf } from '../lib/wall.js';
 const root = $('#app'); let page = 'accueil', apps = [], all = [], sc = {}, minis = [];
@@ -28,14 +28,21 @@ function thumbs() { document.querySelectorAll('canvas[data-w]').forEach((c) => {
 requestAnimationFrame(function f(n) { requestAnimationFrame(f); if (hover && hover.c.isConnected && n - hover.last > 40) { hover.last = n; thumb(hover.c, hover.w, 31 + (n - hover.t0) / 400); } });
 
 // ── Mini-bureau ──
-const mini = (win) => `<div class="mini"><canvas></canvas><div class="mb"><span>${LOGO(13)}<b>Bureau</b><span class="mm">Fichier&nbsp; Édition&nbsp; Aller</span></span><span>${icon('volume', 13)}${icon('wifi', 13)}${icon('control', 13)}10:24</span></div><div class="md" data-glass="panel">${[['folder', '#3d8bff'], ['apps', '#8a63f2'], ['music', '#25c06a'], ['globe', '#ff9d2e'], ['image', '#ff5d8f'], ['terminal', '#3b3f4f'], ['trash', '#8d93a5']].map(([i, c]) => `<div class="t" style="--c:${c}">${icon(i, 20)}</div>`).join('')}</div>${win ? '<div class="mw" data-glass="panel">Verre<small>Aperçu en direct</small></div>' : ''}</div>`;
+const mini = (win) => `<div class="mini"><canvas></canvas><div class="mb"><span>${LOGO(13)}<b>Bureau</b><span class="mm">Fichier&nbsp; Édition&nbsp; Aller</span></span><span>${icon('volume', 13)}${icon('wifi', 13)}${icon('control', 13)}10:24</span></div><div class="md"></div>${win ? '<div class="mw" data-glass="panel">Verre<small>Aperçu en direct</small></div>' : ''}</div>`;
+const MT = (i, c) => `<div class="t">${c ? `<em style="--c:${c}">${icon(i, 20)}</em>` : art(i)}</div>`;
+function miniDock(d) {
+  const apps = MT('music', '#25c06a') + MT('globe', '#ff9d2e') + MT('image', '#ff5d8f') + MT('terminal', '#3b4a68'), F = MT('folder'), A = MT('apps'), T = MT('trash'), st = `<div class="st">${icon('wifi', 14)}${icon('volume', 14)}</div>`, ck = '<div class="st ck"><b>10:24</b></div>', side = d.position !== 'bottom', g = (h) => `<div class="mg" data-glass="panel">${h}</div>`;
+  if (d.layout === 'full' && !side) return `<span>${A}</span><span>${F}${apps}${T}</span><span>${st}${ck}</span>`;
+  if (d.layout === 'islands') return g(F + A + apps) + g(MT('f-downloads') + MT('f-pictures') + T) + (side ? '' : g(st) + g(ck));
+  return g(F + A + apps + T);
+}
 function refreshMini() {
   const c = cfg(), d = c.dock; document.querySelectorAll('.mini').forEach((m) => {
     const k = (m.clientWidth / store.scene.screen.w) * 1.55; for (const [a, b] of [['--k', k], ['--bh', c.bar.height + 'px'], ['--sz', d.size + 'px'], ['--gp', d.gap + 'px'], ['--sp', d.spacing + 'px'], ['--rad', c.glass.radius + 'px']]) m.style.setProperty(a, b);
-    m.classList.toggle('lt', c.glass.tone === 'light'); const mb = $('.mb', m), md = $('.md', m); mb.style.display = c.bar.on ? '' : 'none'; mb.classList.toggle('gl', c.bar.style !== 'clear'); if (c.bar.style !== 'clear') mb.dataset.glass = 'bar'; else delete mb.dataset.glass; $('.mm', m).style.display = c.bar.menus ? '' : 'none'; md.className = `md ${d.position} ${d.icons} ${d.layout}`; md.style.display = d.on ? '' : 'none';
+    m.classList.toggle('lt', c.glass.tone === 'light'); const mb = $('.mb', m), md = $('.md', m); mb.style.display = c.bar.on ? '' : 'none'; mb.classList.toggle('gl', c.bar.style !== 'clear'); if (c.bar.style !== 'clear') mb.dataset.glass = 'bar'; else delete mb.dataset.glass; $('.mm', m).style.display = c.bar.menus ? '' : 'none'; md.className = `md ${d.position} ${d.icons} ${d.layout}`; md.style.display = d.on ? '' : 'none'; const mk = d.layout + d.position; if (md.dataset.k !== mk) { md.dataset.k = mk; md.innerHTML = miniDock(d); } if (d.layout === 'full' && d.position === 'bottom') md.dataset.glass = 'bar'; else delete md.dataset.glass;
   }); minis.forEach((m) => { m.dirty = true; });
 }
-function mountMini() { document.querySelectorAll('.mini, .wel .bg').forEach((h) => { const scr = store.scene.screen; const g = new Glass($('canvas', h), { host: h, wallpaper: true, map: (W, H) => { const v = { w: scr.w, h: (scr.w * H) / W }; return { screen: scr, off: { x: 0, y: (scr.h - v.h) / 2 }, view: v }; } }); g.setScene({ ...store.scene, hidden: false }); minis.push(g); }); refreshMini(); }
+function mountMini() { document.querySelectorAll(wiz >= 0 ? '.wel .mini' : '.mini').forEach((h) => { const scr = store.scene.screen; const g = new Glass($('canvas', h), { host: h, wallpaper: true, map: (W, H) => { const v = { w: scr.w, h: (scr.w * H) / W }; return { screen: scr, off: { x: 0, y: (scr.h - v.h) / 2 }, view: v }; } }); g.setScene({ ...store.scene, hidden: false }); minis.push(g); }); refreshMini(); }
 
 // ── Briques de réglage ──
 const row = (t, s, c, dis) => `<div class="row ${dis ? 'dis' : ''}"><div><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
@@ -108,10 +115,33 @@ addEventListener('keydown', async (e) => {
 }, true);
 addEventListener('blur', stopRec);
 
+// ── Parcours de bienvenue : quelques choix, avec le bureau en aperçu derrière ──
+let wiz = cfg().tour < 1 ? 0 : -1;
+const STEPS = ['Bienvenue', 'Style', 'Dock', 'Options', 'Prêt'], TOGG = [['bar.on', '🧭', 'Barre de menus en haut', 'Menus, heure, Wi-Fi et batterie.'], ['general.hideTaskbar', '🙈', 'Masquer la barre des tâches', 'Elle revient dès que tu quittes Nacre.'], ['wallpaper.on', '🌊', 'Fond d’écran vivant', 'Désactivé, ton fond habituel reste.'], ['general.autostart', '🚀', 'Lancer Nacre avec Windows', 'Ton bureau est prêt dès l’allumage.']];
+const tget = (p) => (p === 'general.hideTaskbar' ? cfg().general.taskbar === 'hide' : get(p));
+const LAYS = [['classic', 'Classique'], ['islands', 'Îlots'], ['compact', 'Compact'], ['full', 'Pleine largeur']];
+function wizBody() {
+  const c = cfg(), up = c.welcomed;
+  return [
+    () => `${LOGO(54, false)}<h1>${up ? 'Nacre fait peau neuve ✨' : 'Bienvenue dans Nacre 👋'}</h1><p>${up ? 'Verre bleuté, icônes en relief et quatre docks. Tes réglages sont gardés.' : 'Ton bureau en verre pour Windows. Quelques choix et c’est parti.'}</p><ul><li><i>🪟</i>Un dock et une barre de menus en verre</li><li><i>📶</i>Wi-Fi, Bluetooth, son et batterie au même endroit</li><li><i>🔎</i>Une recherche instantanée</li><li><i>↩️</i>Tout redevient comme avant dès que tu quittes</li></ul>`,
+    () => `<h1>Choisis ton style 🎨</h1><p>L’aperçu change derrière. Tout reste modifiable ensuite.</p><div class="wg">${AMB.slice(0, 6).map((a, i) => `<button class="wp ${amb === i ? 'on' : ''}" data-amb="${i}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}'></canvas></span><b>${a.n}</b></button>`).join('')}</div>`,
+    () => `<h1>Quel dock te plaît ? 🧩</h1><p>Regarde en bas : il s’affiche en direct.</p><div class="wl">${LAYS.map(([v, n]) => `<button data-lay="${v}" aria-pressed="${c.dock.layout === v}">${n}</button>`).join('')}</div><h3>Icônes</h3><div class="wl">${[['glass', 'Sur verre'], ['color', 'Pleines'], ['mono', 'Neutres']].map(([v, n]) => `<button data-wic="${v}" aria-pressed="${c.dock.icons === v}">${n}</button>`).join('')}</div>`,
+    () => `<h1>Quelques options ⚙️</h1><p>Mets ce qui te convient.</p><div class="wt">${TOGG.map(([p, e, t, d]) => `<div><i>${e}</i><span><b>${t}</b><small>${d}</small></span><button class="sw" role="switch" aria-label="${t}" aria-checked="${!!tget(p)}" data-tg="${p}"></button></div>`).join('')}</div>`,
+    () => { const k = (a) => (c.shortcuts.find((s) => s.action === a && s.keys) || {}).keys, l = [['spotlight', 'Rechercher'], ['control', 'Centre de contrôle'], ['launchpad', 'Toutes les applications']].filter(([a]) => k(a)); return `<h1>Tout est prêt 🎉</h1><p>${l.length ? 'Trois raccourcis utiles à retenir :' : 'Tu peux lancer Nacre.'}</p><div class="wk">${l.map(([a, t]) => `<div><span>${t}</span><span>${keys(k(a))}</span></div>`).join('')}<div class="sos"><span>🛟 Quitter Nacre à tout moment</span><span>${keys('Ctrl+Alt+Shift+Q')}</span></div></div>`; }
+  ][wiz]();
+}
+let amb = -1;
+function wizard() {
+  const w = document.createElement('div'), last = wiz === STEPS.length - 1; w.className = 'wel';
+  w.innerHTML = `${mini()}<div class="card"><div class="wb">${wizBody()}</div><footer><span class="dots" aria-label="Étape ${wiz + 1} sur ${STEPS.length}">${STEPS.map((_, i) => `<i class="${i === wiz ? 'on' : ''}"></i>`).join('')}</span>${wiz ? '<button class="btn sec" data-wz="-1">Retour</button>' : '<button class="btn sec" data-wz="x">Passer</button>'}<button class="btn pri" data-wz="${last ? 'go' : 1}">${last ? 'Lancer Nacre 🚀' : wiz ? 'Suivant' : 'Commencer'}</button></footer></div>`;
+  return w;
+}
+/** Change d'étape sans recréer le fond : l'aperçu reste fluide. */
+function wizDraw() { const n = wizard(); $('.wel .card').replaceWith(n.querySelector('.card')); thumbs(); refreshMini(); }
 function render(anim = true) {
   const m = $('main'), y = m ? m.scrollTop : 0;
   root.innerHTML = `<div class="dragbar"></div><div class="winb"><button data-win="min" aria-label="Réduire">${icon('minus', 16)}</button><button data-win="max" aria-label="Agrandir">${icon('square', 16)}</button><button data-win="close" aria-label="Fermer">${icon('close', 16)}</button></div><aside><div class="brand">${LOGO(27, false)}Nacre</div>${NAV.map(([k, i, l]) => `<button data-go="${k}" class="${k === page ? 'on' : ''}">${icon(i, 19)}${l}</button>`).join('')}<div class="fil"></div><div class="power"><span>${cfg().enabled ? 'Nacre active' : 'Désactivée'}</span><button class="sw" role="switch" aria-label="Activer Nacre" aria-checked="${cfg().enabled}" data-sw="enabled"></button></div></aside><main><div class="pg ${anim ? 'in' : ''}">${PAGES[page]()}</div></main>`;
-  if (!cfg().welcomed) { const w = document.createElement('div'); w.className = 'wel'; w.innerHTML = `<div class="bg"><canvas></canvas><div style="position:absolute;inset:0;display:grid;align-items:end"><div class="card" data-glass="soft">${LOGO(46, false)}<h1>Nacre</h1><p>Un bureau en verre pour Windows, entièrement réglable.</p><ul><li>${icon('dock', 20)}Un dock et une barre de menus remplacent la barre des tâches</li><li>${icon('image', 20)}Un fond vivant se place derrière tes icônes</li><li>${icon('restart', 20)}Tout redevient comme avant dès que tu quittes</li></ul><div class="btns"><button class="btn pri" data-wel="1">Activer Nacre</button><button class="btn sec" data-wel="0">Régler d’abord</button></div></div></div></div>`; root.append(w); }
+  if (wiz >= 0) root.append(wizard());
   if (!anim) $('main').scrollTop = y; thumbs(); mountMini();
 }
 root.addEventListener('click', async (e) => {
@@ -119,15 +149,20 @@ root.addEventListener('click', async (e) => {
   if (d.app) { const v = t.getAttribute('aria-checked') !== 'true', a = all.find((x) => x.id === d.app); t.setAttribute('aria-checked', v); a.hidden = !v; return api('app-hide', { id: d.app, on: !v }); }
   if (d.go) { page = d.go; if (page === 'applis') loadAll(); if (page === 'raccourcis' && !apps.length) apps = (await api('apps')) || []; return render(); }
   if (d.win) return api('window', d.win);
-  if (d.wel) { await api('set', { welcomed: true, enabled: d.wel === '1' }); store.scene.config = { ...cfg(), welcomed: true, enabled: d.wel === '1' }; return render(); }
+  if (d.wz) {
+    if (d.wz === 'x' || d.wz === 'go') { wiz = -1; const p = { welcomed: true, tour: 1, enabled: d.wz === 'go' ? true : cfg().enabled }; await api('set', p); store.scene.config = { ...cfg(), ...p }; if (d.wz === 'go') setTimeout(() => api('window', 'close'), 900); return render(); }
+    wiz += +d.wz; return wizDraw();
+  }
+  if (d.tg) { const v = !tget(d.tg); t.setAttribute('aria-checked', v); return d.tg === 'general.hideTaskbar' ? put('general.taskbar', v ? 'hide' : 'keep') : put(d.tg, v); }
+  if (d.wic) { await put('dock.icons', d.wic); return wizDraw(); }
   if (d.sw) { const v = !get(d.sw); t.setAttribute('aria-checked', v); await put(d.sw, v); return setTimeout(() => render(false), 230); }
   if (d.seg) { await put(d.seg, d.v); t.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t)); if (/\.hide$/.test(d.seg)) render(false); return; }
-  if (d.lay) { await put('dock.layout', d.lay); return render(false); }
+  if (d.lay) { await put('dock.layout', d.lay); return wiz >= 0 ? wizDraw() : render(false); }
   if (d.wall) { await api('set', { wallpaper: { kind: 'shader', id: d.wall, palette: null } }); return render(false); }
   if ('file' in d) { const f = await api('pick-file', 'wall'); if (f) { await api('set', { wallpaper: { kind: 'file', file: f } }); render(false); } return; }
   if (d.pal) { await put('wallpaper.palette', JSON.parse(d.pal)); return render(false); }
   if (d.acc) { await put('glass.accent', d.acc); return render(false); }
-  if (d.amb) { const a = AMB[d.amb]; await api('set', { wallpaper: { kind: 'shader', id: a.w[0], palette: a.w[1] }, glass: a.g, dock: { icons: a.i } }); render(false); return toast(`Ambiance « ${a.n} » appliquée`); }
+  if (d.amb) { const a = AMB[d.amb]; await api('set', { wallpaper: { kind: 'shader', id: a.w[0], palette: a.w[1] }, glass: a.g, dock: { icons: a.i } }); if (wiz >= 0) { amb = +d.amb; store.scene = { ...store.scene, config: { ...cfg(), wallpaper: { ...cfg().wallpaper, kind: 'shader', id: a.w[0], palette: a.w[1] }, glass: { ...cfg().glass, ...a.g }, dock: { ...cfg().dock, icons: a.i } } }; minis.forEach((m) => m.setScene({ ...store.scene, hidden: false })); return wizDraw(); } render(false); return toast(`Ambiance « ${a.n} » appliquée`); }
   if (d.mod) { const m = cfg().control.modules; await put('control.modules', m.includes(d.mod) ? m.filter((x) => x !== d.mod) : [...m, d.mod]); return render(false); }
   if ('add' in d) { const id = 's' + Date.now(); await put('shortcuts', [{ id, keys: '', action: 'app', arg: '' }, ...cfg().shortcuts]); return render(false); }
   if (d.del) { await put('shortcuts', cfg().shortcuts.filter((s) => s.id !== d.del)); return render(false); }

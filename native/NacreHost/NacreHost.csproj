@@ -9,7 +9,7 @@
     <DebugType>none</DebugType>
     <AssemblyTitle>Nacre - moteur natif</AssemblyTitle>
     <Product>Nacre</Product>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <GenerateResourceUsePreserializedResources>false</GenerateResourceUsePreserializedResources>
   </PropertyGroup>

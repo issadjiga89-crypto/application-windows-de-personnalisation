@@ -6,6 +6,7 @@ const DEFAULTS = {
   v: 3,
   enabled: false,
   welcomed: false,
+  tour: 0,
   wallpaper: {
     on: true, kind: 'shader', id: 'soie', palette: null, file: '',
     fps: 30, quality: 1, speed: 1, pauseBattery: true, rotate: 0

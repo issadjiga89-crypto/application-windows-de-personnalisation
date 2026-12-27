@@ -1,7 +1,7 @@
 {
   "name": "nacre",
   "productName": "Nacre",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Personnalisation complète de Windows 10 et 11 : dock en verre, recherche, centre de contrôle, fonds vivants et raccourcis clavier.",
   "author": "Nacre",
   "license": "MIT",
@@ -51,7 +51,14 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "Nacre-Installation-${version}.exe",
       "shortcutName": "Nacre",
-      "runAfterFinish": true
+      "runAfterFinish": false,
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerLanguages": [
+        "fr_FR"
+      ],
+      "language": "1036"
     },
     "publish": null
   },
