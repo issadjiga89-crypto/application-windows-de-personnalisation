@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+static class Desktop
+{
+    static readonly string StateFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nacre", "taskbar.state");
+    static bool hidden; static int original = -1; static Timer guard;
+    static readonly Dictionary<uint, AppBar> bars = new Dictionary<uint, AppBar>();
+    static MsgWindow msg;
+
+    public static void Start()
+    {
+        guard = new Timer { Interval = 700 };
+        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); };
+        msg = new MsgWindow();
+    }
+
+    class MsgWindow : NativeWindow
+    {
+        readonly uint created = N.RegisterWindowMessage("TaskbarCreated");
+        public MsgWindow() { CreateHandle(new CreateParams { Caption = "NacreHost", Style = unchecked((int)0x80000000), ExStyle = 0x80 }); }
+        protected override void WndProc(ref Message m)
+        {
+            // L'Explorateur Windows a redémarré : on remet tout en place
+            if (m.Msg == created && created != 0)
+            {
+                if (hidden) { hidden = false; Taskbar(true); }
+                foreach (var b in bars.Values) b.ReRegister();
+                Program.Emit("explorerRestarted", null);
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    static List<IntPtr> Trays()
+    {
+        var l = new List<IntPtr>(); var h = N.FindWindow("Shell_TrayWnd", null); if (h != IntPtr.Zero) l.Add(h);
+        h = IntPtr.Zero; while ((h = N.FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) l.Add(h);
+        return l;
+    }
+    static int GetState() { var d = Abd(IntPtr.Zero); return (int)N.SHAppBarMessage(4, ref d); }
+    static void SetState(int s) { var d = Abd(N.FindWindow("Shell_TrayWnd", null)); d.lParam = (IntPtr)s; N.SHAppBarMessage(10, ref d); }
+    static N.APPBARDATA Abd(IntPtr h) => new N.APPBARDATA { cbSize = Marshal.SizeOf(typeof(N.APPBARDATA)), hWnd = h };
+
+    public static bool Taskbar(bool hide)
+    {
+        if (hide == hidden) return true;
+        if (hide)
+        {
+            if (File.Exists(StateFile) && int.TryParse(File.ReadAllText(StateFile), out var saved)) original = saved;
+            else
+            {
+                original = GetState();
+                Directory.CreateDirectory(Path.GetDirectoryName(StateFile)); File.WriteAllText(StateFile, original.ToString());
+            }
+            SetState(original | 1);
+            foreach (var h in Trays()) N.ShowWindow(h, 0);
+            hidden = true; guard.Start();
+        }
+        else
+        {
+            hidden = false; guard.Stop();
+            foreach (var h in Trays()) N.ShowWindow(h, 5);
+            if (original >= 0) SetState(original);
+            try { File.Delete(StateFile); } catch { }
+        }
+        return true;
+    }
+    public static void Restore()
+    {
+        // La barre d'abord ; chaque étape est isolée pour qu'un échec n'empêche pas les suivantes.
+        try { if (hidden) Taskbar(false); } catch { }
+        foreach (var b in new List<AppBar>(bars.Values)) try { b.Remove(); } catch { }
+        bars.Clear();
+        try { RefreshDesktop(); } catch { }
+    }
+    public static void RestoreFromFile()
+    {
+        if (!File.Exists(StateFile)) return;
+        int.TryParse(File.ReadAllText(StateFile), out var s);
+        foreach (var h in Trays()) N.ShowWindow(h, 5);
+        SetState(s); try { File.Delete(StateFile); } catch { }
+        RefreshDesktop();
+    }
+
+    // ── Espace réservé à la barre de menus et au dock ──
+    public static bool Reserve(int top, int bottom, int left, int right)
+    {
+        Set(1, top); Set(3, bottom); Set(0, left); Set(2, right);
+        return true;
+    }
+    static void Set(uint edge, int size)
+    {
+        bars.TryGetValue(edge, out var b);
+        if (size <= 0) { if (b != null) { b.Remove(); bars.Remove(edge); } return; }
+        if (b == null) bars[edge] = b = new AppBar(edge);
+        b.Resize(size);
+    }
+
+    class AppBar : NativeWindow
+    {
+        readonly uint edge, cb; int size; bool reg, busy;
+        public AppBar(uint e)
+        {
+            edge = e; cb = N.RegisterWindowMessage("NacreAppBar");
+            CreateHandle(new CreateParams { Caption = "NacreAppBar", Style = unchecked((int)0x80000000), ExStyle = 0x080800A0 });
+            N.SetLayeredWindowAttributes(Handle, 0, 0, 2);
+            Register();
+        }
+        void Register() { var d = Abd(Handle); d.uCallbackMessage = cb; N.SHAppBarMessage(0, ref d); reg = true; }
+        public void ReRegister() { Register(); Place(); }
+        public void Resize(int s) { if (s == size) return; size = s; Place(); }
+        void Place()
+        {
+            if (!reg || busy) return; busy = true;
+            var b = Screen.PrimaryScreen.Bounds; var d = Abd(Handle); d.uEdge = edge;
+            d.rc = new N.RECT { L = b.Left, T = b.Top, R = b.Right, B = b.Bottom };
+            Cut(ref d.rc); N.SHAppBarMessage(2, ref d);
+            Cut(ref d.rc); N.SHAppBarMessage(3, ref d);
+            N.SetWindowPos(Handle, (IntPtr)1, d.rc.L, d.rc.T, d.rc.W, d.rc.H, 0x0050);
+            busy = false;
+        }
+        void Cut(ref N.RECT r)
+        {
+            if (edge == 1) r.B = r.T + size; else if (edge == 3) r.T = r.B - size; else if (edge == 0) r.R = r.L + size; else r.L = r.R - size;
+        }
+        public void Remove() { if (reg) { var d = Abd(Handle); N.SHAppBarMessage(1, ref d); reg = false; } DestroyHandle(); }
+        protected override void WndProc(ref Message m) { if (reg && m.Msg == cb && (int)m.WParam == 1) Place(); base.WndProc(ref m); }
+    }
+
+    // ── Fond d'écran animé : on glisse notre fenêtre derrière les icônes du bureau ──
+    public static object Attach(IntPtr h, int x, int y, int w, int hh)
+    {
+        var progman = N.FindWindow("Progman", null);
+        if (progman == IntPtr.Zero) return "absent";
+        N.SendMessageTimeout(progman, 0x052C, (IntPtr)0xD, (IntPtr)1, 0, 1000, out _);
+        long st = N.GetWindowLongPtr(h, -16).ToInt64();
+        IntPtr parent = IntPtr.Zero, defView = N.FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+        bool raised = (N.GetWindowLongPtr(progman, -20).ToInt64() & 0x00200000) != 0; // Windows 11 24H2 et suivants
+        string mode;
+        if (raised && defView != IntPtr.Zero)
+        {
+            parent = progman; mode = "24h2";
+            N.SetWindowLongPtr(h, -16, (IntPtr)((st & ~0x80000000L) | 0x40000000));
+            N.SetWindowLongPtr(h, -20, (IntPtr)(N.GetWindowLongPtr(h, -20).ToInt64() | 0x80000));
+            N.SetLayeredWindowAttributes(h, 0, 255, 2);
+        }
+        else
+        {
+            N.EnumWindows((t, l) =>
+            {
+                if (N.FindWindowEx(t, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+                {
+                    var ww = N.FindWindowEx(IntPtr.Zero, t, "WorkerW", null);
+                    if (ww != IntPtr.Zero) parent = ww;
+                }
+                return true;
+            }, IntPtr.Zero);
+            mode = "workerw";
+            if (parent == IntPtr.Zero) return "absent";
+            N.ShowWindow(parent, 5);
+            N.SetWindowLongPtr(h, -16, (IntPtr)((st & ~0x80000000L) | 0x40000000));
+        }
+        N.SetParent(h, parent);
+        N.GetWindowRect(parent, out var pr);
+        N.SetWindowPos(h, raised ? defView : IntPtr.Zero, x - pr.L, y - pr.T, w, hh, 0x0050);
+        if (raised)
+        {
+            var ww = N.FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);
+            if (ww != IntPtr.Zero) N.SetWindowPos(ww, (IntPtr)1, 0, 0, 0, 0, 0x0013);
+        }
+        return mode;
+    }
+    public static string CurrentWallpaper() { var s = new StringBuilder(520); N.SystemParametersInfo(0x73, 520, s, 0); return s.ToString(); }
+    public static void RefreshDesktop() { var w = CurrentWallpaper(); if (!string.IsNullOrEmpty(w)) N.SystemParametersInfo(20, 0, w, 2); }
+
+    public static object Capture(int x, int y, int w, int h, int div)
+    {
+        if (w < 2 || h < 2) return null;
+        using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+        {
+            using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h));
+            if (div <= 1) return Img.Jpeg(b, 85);
+            using (var s = new Bitmap(Math.Max(1, w / div), Math.Max(1, h / div), PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(s)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear; g.DrawImage(b, 0, 0, s.Width, s.Height); }
+                return Img.Jpeg(s, 85);
+            }
+        }
+    }
+}

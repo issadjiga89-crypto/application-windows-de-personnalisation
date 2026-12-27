@@ -1,0 +1,19 @@
+[
+  { "id": "soie", "name": "Soie", "note": "Plis lumineux, du violet à l’ambre", "palettes": [
+    ["Crépuscule", ["#2a0f7a", "#c01c9a", "#ff4a6e", "#ff9a4d", "#ffd27a"]], ["Lagune", ["#0a1b5e", "#0f6fc0", "#17c3c9", "#7df0b4", "#e9ffd0"]],
+    ["Braise", ["#2b0610", "#8a0f1e", "#e2381f", "#ff8a2a", "#ffe08a"]], ["Graphite", ["#0d0f16", "#343a4c", "#7a8297", "#b9bfcc", "#f1efe9"]] ] },
+  { "id": "nacre", "name": "Nacre", "note": "Reflets irisés de coquillage", "palettes": [
+    ["Perle", ["#f4ece4", "#e9b9c9", "#a9c7e8", "#b9e6d2", "#fff6e2"]], ["Abalone", ["#07262c", "#0f7f86", "#6a4fc4", "#e07bb0", "#d9f5df"]], ["Encre", ["#0c0b17", "#2b2357", "#5b4a9c", "#c77fb0", "#f2d8c9"]] ] },
+  { "id": "horizon", "name": "Horizon", "note": "Un trou noir et son disque de lumière", "palettes": [
+    ["Or", ["#05030a", "#7a2a06", "#ff8a2b", "#ffd79a", "#fff8ea"]], ["Azur", ["#02040c", "#0b2f7a", "#3f8dff", "#b5dcff", "#f6fbff"]], ["Rose", ["#07030a", "#6a0f4a", "#ff4f9a", "#ffc1dc", "#fff5fa"]] ] },
+  { "id": "vinyle", "name": "Vinyle", "note": "Arcs des années 70 sur papier grainé", "palettes": [
+    ["Salon", ["#1f4e4f", "#5a2f2c", "#efe2c4", "#dfa23c", "#d2662b"]], ["Menthe", ["#264653", "#2a9d8f", "#f3ead2", "#e9c46a", "#e76f51"]], ["Prune", ["#2d1e3e", "#6d3a5d", "#f5e6da", "#e8a598", "#c8553d"]] ] },
+  { "id": "dunes", "name": "Dunes", "note": "Collines, brume et soleil qui se lève", "palettes": [
+    ["Soir", ["#2e1546", "#5d2b6d", "#98427f", "#e4b592", "#ffefbd"]], ["Matin", ["#1f3a4d", "#3f6b7a", "#7fa8a6", "#f3cfae", "#fff4d6"]], ["Nuit", ["#060a1c", "#111b3d", "#22315f", "#3b4a7e", "#dfe6ff"]] ] },
+  { "id": "aurore", "name": "Aurore", "note": "Voiles boréaux au-dessus des sapins", "palettes": [
+    ["Boréale", ["#030b1c", "#0a3a4a", "#1fe0a0", "#5fb8ff", "#c79bff"]], ["Magenta", ["#0a0418", "#3a0f5a", "#ff4fb0", "#8f6bff", "#6fe8ff"]] ] },
+  { "id": "lave", "name": "Lampe à lave", "note": "Bulles lentes qui fusionnent", "palettes": [
+    ["Corail", ["#1b0b2e", "#5a1846", "#ff5a5f", "#ffb35c", "#fff0c9"]], ["Citron", ["#07231c", "#0f5f43", "#9ee03c", "#f2f26a", "#fdffe0"]], ["Cobalt", ["#060b24", "#142a7a", "#3f6bff", "#6fe0ff", "#eafcff"]] ] },
+  { "id": "nebuleuse", "name": "Nébuleuse", "note": "Gaz interstellaires et étoiles", "palettes": [
+    ["Carène", ["#04050f", "#1c2a5e", "#a03a6a", "#f08a5a", "#ffe3c0"]], ["Émeraude", ["#020a0c", "#0b3b46", "#1f8f7a", "#a6d96a", "#fbffe0"]] ] }
+]

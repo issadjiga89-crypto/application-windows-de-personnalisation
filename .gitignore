@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/native/
+native/**/bin/
+native/**/obj/
+.env*
+*.pfx
+*.p12
+*.pem
+*.key

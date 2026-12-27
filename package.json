@@ -1,0 +1,63 @@
+{
+  "name": "nacre",
+  "productName": "Nacre",
+  "version": "1.0.0",
+  "description": "Personnalisation complète de Windows 10 et 11 : dock en verre, recherche, centre de contrôle, fonds vivants et raccourcis clavier.",
+  "author": "Nacre",
+  "license": "MIT",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "native": "dotnet build native/NacreHost -c Release -o build/native",
+    "dist": "npm run native && electron-builder --win --x64",
+    "test": "node --test"
+  },
+  "build": {
+    "appId": "app.nacre.desktop",
+    "productName": "Nacre",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/native",
+        "to": "native",
+        "filter": [
+          "*.exe",
+          "*.dll",
+          "*.config"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Nacre-Installation-${version}.exe",
+      "shortcutName": "Nacre",
+      "runAfterFinish": true
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "@fontsource-variable/hanken-grotesk": "^6.0.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,1 +1,33 @@
-# application-windows-de-personnalisation
+# Nacre
+
+Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, recherche, centre de contrôle, fonds d'écran vivants, animations de fenêtres et raccourcis clavier.
+
+## Utiliser
+Lance `Nacre-Installation-1.0.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+
+| Par défaut | Action |
+|---|---|
+| Alt + Espace | Recherche |
+| Ctrl + Alt + C | Centre de contrôle |
+| Ctrl + Alt + A | Toutes les applications |
+| Ctrl + Alt + P | Réglages |
+| Ctrl + Alt + flèches | Placer la fenêtre |
+| Ctrl + Alt + W | Fond suivant |
+| Ctrl + Alt + D | Thème sombre ou clair |
+
+## Construire
+Node 22 et le SDK .NET 8 sont nécessaires (Windows, Linux ou macOS).
+
+    npm install
+    npm test
+    npm run dist
+
+`npm start` lance l'application. Hors de Windows, un faux système (`src/main/mock.js`) permet de travailler sur l'interface.
+
+## Organisation
+- `src/main` : fenêtres, dock, recherche, actions, raccourcis, réglages.
+- `src/ui/lib` : `shaders.js` (fonds vivants), `glass.js` (verre réfractif), `icons.js`.
+- `src/ui/pages` : une page par surface.
+- `native/NacreHost` : moteur C# (.NET Framework 4.8, déjà présent dans Windows). Il parle JSON avec l'interface et rétablit la barre des tâches dès que celle-ci s'arrête, même après un plantage.
+
+Réglages, journal et icônes : `%APPDATA%\Nacre`. Police Hanken Grotesk, licence OFL.

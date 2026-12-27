@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+using D = System.Collections.Generic.Dictionary<string, object>;
+
+static class Wins
+{
+    static HashSet<long> ignored = new HashSet<long>();
+    static readonly Dictionary<uint, string> exeCache = new Dictionary<uint, string>();
+    static N.WinEventProc proc;
+    static Timer listTimer, settleTimer;
+    static bool moving;
+    static IntPtr lastFg;
+    static readonly N.PROPERTYKEY AumidKey = new N.PROPERTYKEY("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3", 5);
+
+    public static void SetIgnored(System.Collections.IEnumerable l)
+    {
+        var s = new HashSet<long>(); foreach (var x in l) s.Add(Convert.ToInt64(x));
+        ignored = s; listTimer?.Start();
+    }
+
+    public static void Start()
+    {
+        listTimer = new Timer { Interval = 90 };
+        listTimer.Tick += (s, e) => { listTimer.Stop(); Program.Emit("windows", List()); };
+        settleTimer = new Timer { Interval = 140 };
+        settleTimer.Tick += (s, e) => { settleTimer.Stop(); moving = false; Program.Emit("foreground", Foreground()); };
+        // Filet de sécurité : certains changements de premier plan n'émettent pas d'événement
+        var watch = new Timer { Interval = 1000 };
+        watch.Tick += (s, e) => { var h = N.GetForegroundWindow(); if (h != IntPtr.Zero && h != lastFg && !ignored.Contains(h.ToInt64())) { lastFg = h; Program.Emit("foreground", Foreground()); } };
+        watch.Start();
+        proc = OnEvent;
+        N.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, proc, 0, 0, 0);  // premier plan
+        N.SetWinEventHook(0x000A, 0x000B, IntPtr.Zero, proc, 0, 0, 0);  // déplacement
+        N.SetWinEventHook(0x0016, 0x0017, IntPtr.Zero, proc, 0, 0, 0);  // réduction
+        N.SetWinEventHook(0x8001, 0x8003, IntPtr.Zero, proc, 0, 0, 0);  // destruction, affichage, masquage
+        N.SetWinEventHook(0x800B, 0x800C, IntPtr.Zero, proc, 0, 0, 0);  // position, titre
+        N.SetWinEventHook(0x8017, 0x8018, IntPtr.Zero, proc, 0, 0, 0);  // bureaux virtuels
+    }
+
+    static void OnEvent(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint t, uint time)
+    {
+        if (obj != 0 || child != 0 || h == IntPtr.Zero) return;
+        if (ev == 0x800B)
+        {
+            if (h != lastFg) return;
+            if (!moving) { moving = true; Program.Emit("moving", h.ToInt64()); }
+            settleTimer.Stop(); settleTimer.Start();
+            return;
+        }
+        if (ev == 0x0003)
+        {
+            // Nos propres fenêtres ne comptent pas comme « application active ».
+            if (ignored.Contains(h.ToInt64())) return;
+            lastFg = h; Program.Emit("foreground", Foreground());
+        }
+        if (ev == 0x800C && !IsApp(h)) return;
+        if (!listTimer.Enabled) listTimer.Start();
+    }
+
+    public static bool IsApp(IntPtr h)
+    {
+        if (!N.IsWindowVisible(h) || ignored.Contains(h.ToInt64())) return false;
+        long ex = N.GetWindowLongPtr(h, -20).ToInt64();
+        if ((ex & 0x80) != 0) return false;
+        if (N.GetWindow(h, 4) != IntPtr.Zero && (ex & 0x40000) == 0) return false;
+        if ((ex & 0x08000000) != 0 && (ex & 0x40000) == 0) return false;
+        if (N.DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return false;
+        var c = N.Class(h);
+        if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
+        return N.Text(h).Length > 0;
+    }
+
+    static string Exe(uint pid)
+    {
+        if (exeCache.TryGetValue(pid, out var s)) return s;
+        var p = N.OpenProcess(0x1000, false, pid);
+        if (p == IntPtr.Zero) return "";
+        var sb = new StringBuilder(1024); int n = 1024;
+        s = N.QueryFullProcessImageName(p, 0, sb, ref n) ? sb.ToString() : "";
+        N.CloseHandle(p);
+        if (exeCache.Count > 400) exeCache.Clear();
+        exeCache[pid] = s;
+        return s;
+    }
+    static string Aumid(IntPtr h)
+    {
+        try
+        {
+            var iid = typeof(N.IPropertyStore).GUID;
+            if (N.SHGetPropertyStoreForWindow(h, ref iid, out var ps) != 0 || ps == null) return null;
+            var s = N.PropStr(ps, AumidKey); Marshal.ReleaseComObject(ps); return s;
+        }
+        catch { return null; }
+    }
+
+    static D Info(IntPtr h)
+    {
+        N.GetWindowThreadProcessId(h, out var pid);
+        return new D
+        {
+            ["hwnd"] = h.ToInt64(), ["title"] = N.Text(h), ["exe"] = Exe(pid), ["aumid"] = Aumid(h),
+            ["min"] = N.IsIconic(h), ["max"] = N.IsZoomed(h)
+        };
+    }
+
+    public static List<D> List()
+    {
+        var l = new List<D>();
+        N.EnumWindows((h, p) => { if (IsApp(h)) l.Add(Info(h)); return true; }, IntPtr.Zero);
+        return l;
+    }
+
+    public static N.RECT Frame(IntPtr h)
+    {
+        if (N.DwmGetWindowAttribute(h, 9, out N.RECT r, 16) != 0 || r.W == 0) N.GetWindowRect(h, out r);
+        return r;
+    }
+    static D R(N.RECT r) => new D { ["x"] = r.L, ["y"] = r.T, ["w"] = r.W, ["h"] = r.H };
+
+    public static D Foreground()
+    {
+        var h = N.GetForegroundWindow();
+        if (h == IntPtr.Zero || ignored.Contains(h.ToInt64())) h = lastFg;
+        if (h == IntPtr.Zero || !N.IsWindow(h)) { h = IntPtr.Zero; N.EnumWindows((w, p) => { if (!IsApp(w) || N.IsIconic(w)) return true; h = w; return false; }, IntPtr.Zero); }
+        if (h == IntPtr.Zero) return null;
+        lastFg = h;
+        var cls = N.Class(h);
+        bool desktop = cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd";
+        var d = Info(h);
+        var fr = Frame(h);
+        var mi = Mon(h);
+        d["desktop"] = desktop; d["app"] = !desktop && IsApp(h); d["rect"] = R(fr);
+        d["fullscreen"] = !desktop && !N.IsIconic(h) && fr.L <= mi.rcMonitor.L && fr.T <= mi.rcMonitor.T && fr.R >= mi.rcMonitor.R && fr.B >= mi.rcMonitor.B
+                          && (N.GetWindowLongPtr(h, -16).ToInt64() & 0xC00000) != 0xC00000;
+        // Boutons système : zone réelle communiquée par le gestionnaire de fenêtres
+        long style = N.GetWindowLongPtr(h, -16).ToInt64();
+        if (!desktop && !N.IsIconic(h) && (style & 0xC00000) == 0xC00000 && N.DwmGetWindowAttribute(h, 5, out N.RECT cb, 16) == 0 && cb.W > 30 && cb.H > 8)
+        {
+            N.GetWindowRect(h, out var wr);
+            var c = new N.RECT { L = wr.L + cb.L, T = Math.Max(wr.T + cb.T, fr.T), R = Math.Min(wr.L + cb.R, fr.R), B = wr.T + cb.B };
+            var dc = N.GetDC(IntPtr.Zero);
+            uint px = N.GetPixel(dc, c.L - 6, c.T + c.H / 2);
+            N.ReleaseDC(IntPtr.Zero, dc);
+            d["caption"] = R(c);
+            d["captionColor"] = px == 0xFFFFFFFF ? "#202020" : $"#{px & 255:x2}{(px >> 8) & 255:x2}{(px >> 16) & 255:x2}";
+            d["canMax"] = (style & 0x10000) != 0; d["canMin"] = (style & 0x20000) != 0;
+        }
+        return d;
+    }
+
+    static N.MONITORINFO Mon(IntPtr h)
+    {
+        var mi = new N.MONITORINFO { cbSize = Marshal.SizeOf(typeof(N.MONITORINFO)) };
+        N.GetMonitorInfo(N.MonitorFromWindow(h, 2), ref mi);
+        return mi;
+    }
+
+    public static bool Activate(IntPtr h)
+    {
+        if (!N.IsWindow(h)) return false;
+        if (N.IsIconic(h)) N.ShowWindowAsync(h, 9);
+        if (N.SetForegroundWindow(h) && N.GetForegroundWindow() == h) return true;
+        // Windows refuse parfois de donner le focus : on se rattache brièvement au fil actif.
+        uint me = N.GetCurrentThreadId(), other = N.GetWindowThreadProcessId(N.GetForegroundWindow(), out _);
+        N.AttachThreadInput(me, other, true);
+        N.BringWindowToTop(h); N.SetForegroundWindow(h);
+        N.AttachThreadInput(me, other, false);
+        return true;
+    }
+
+    /// Exécute une action sans l'animation Windows (on joue la nôtre à la place).
+    static void Quiet(bool quiet, Action a)
+    {
+        var ai = new N.ANIMATIONINFO { cbSize = 8 };
+        bool had = quiet && N.SystemParametersInfo(0x48, 8, ref ai, 0) && ai.iMinAnimate != 0;
+        if (had) { ai.iMinAnimate = 0; N.SystemParametersInfo(0x49, 8, ref ai, 0); }
+        try { a(); }
+        finally { if (had) { ai.iMinAnimate = 1; N.SystemParametersInfo(0x49, 8, ref ai, 0); } }
+    }
+    public static bool Minimize(IntPtr h, bool quiet) { Quiet(quiet, () => N.ShowWindow(h, 6)); return true; }
+    public static bool RestoreWin(IntPtr h, bool quiet) { Quiet(quiet, () => N.ShowWindow(h, 9)); return Activate(h); }
+
+    public static bool Snap(IntPtr h, string zone, int gap)
+    {
+        if (h == IntPtr.Zero) { var f = N.GetForegroundWindow(); h = ignored.Contains(f.ToInt64()) ? lastFg : f; }
+        if (!IsApp(h)) return false;
+        if (zone == "max") { N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; }
+        if (zone == "min") { N.ShowWindowAsync(h, 6); return true; }
+        if (zone == "close") return N.PostMessage(h, 0x0112, (IntPtr)0xF060, IntPtr.Zero);
+        var cur = Mon(h); var wa = cur.rcWork;
+        if (N.IsZoomed(h) || N.IsIconic(h)) N.ShowWindow(h, 9);
+        N.GetWindowRect(h, out var wr); var fr = Frame(h);
+        if (zone == "next" || zone == "prev")
+        {
+            var scr = Screen.AllScreens; if (scr.Length < 2) return false;
+            int i = Array.FindIndex(scr, s => s.Bounds.Left == cur.rcMonitor.L && s.Bounds.Top == cur.rcMonitor.T);
+            var t = scr[(i + (zone == "next" ? 1 : scr.Length - 1)) % scr.Length].WorkingArea;
+            double fx = (fr.L - wa.L) / (double)wa.W, fy = (fr.T - wa.T) / (double)wa.H;
+            N.SetWindowPos(h, IntPtr.Zero, t.Left + (int)(fx * t.Width), t.Top + (int)(fy * t.Height), (int)(wr.W * (double)t.Width / wa.W), (int)(wr.H * (double)t.Height / wa.H), 0x4014);
+            return true;
+        }
+        double x, y, w, hh;
+        switch (zone)
+        {
+            case "left": x = 0; y = 0; w = .5; hh = 1; break;
+            case "right": x = .5; y = 0; w = .5; hh = 1; break;
+            case "top": x = 0; y = 0; w = 1; hh = .5; break;
+            case "bottom": x = 0; y = .5; w = 1; hh = .5; break;
+            case "tl": x = 0; y = 0; w = .5; hh = .5; break;
+            case "tr": x = .5; y = 0; w = .5; hh = .5; break;
+            case "bl": x = 0; y = .5; w = .5; hh = .5; break;
+            case "br": x = .5; y = .5; w = .5; hh = .5; break;
+            case "third1": x = 0; y = 0; w = 1 / 3.0; hh = 1; break;
+            case "third2": x = 1 / 3.0; y = 0; w = 1 / 3.0; hh = 1; break;
+            case "third3": x = 2 / 3.0; y = 0; w = 1 / 3.0; hh = 1; break;
+            case "almost": x = .06; y = .05; w = .88; hh = .9; break;
+            case "center": x = (1 - fr.W / (double)wa.W) / 2; y = (1 - fr.H / (double)wa.H) / 2; w = fr.W / (double)wa.W; hh = fr.H / (double)wa.H; gap = 0; break;
+            default: return false;
+        }
+        double g = gap / 2.0;
+        double L = wa.L + g + x * (wa.W - gap) + g, T = wa.T + g + y * (wa.H - gap) + g;
+        double W = w * (wa.W - gap) - gap, Hh = hh * (wa.H - gap) - gap;
+        // Compense le cadre invisible autour des fenêtres
+        int ml = fr.L - wr.L, mt = fr.T - wr.T, mr = wr.R - fr.R, mb = wr.B - fr.B;
+        return N.SetWindowPos(h, IntPtr.Zero, (int)Math.Round(L) - ml, (int)Math.Round(T) - mt, (int)Math.Round(W) + ml + mr, (int)Math.Round(Hh) + mt + mb, 0x4014);
+    }
+
+    public static object Capture(IntPtr h, int max)
+    {
+        if (!N.IsWindow(h) || N.IsIconic(h)) return null;
+        N.GetWindowRect(h, out var wr); var fr = Frame(h);
+        if (wr.W < 2 || wr.H < 2 || fr.W < 2 || fr.H < 2) return null;
+        using (var bmp = new Bitmap(wr.W, wr.H, PixelFormat.Format32bppRgb))
+        {
+            using (var g = Graphics.FromImage(bmp)) { var dc = g.GetHdc(); N.PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
+            double s = max > 0 ? Math.Min(1, max / (double)Math.Max(fr.W, fr.H)) : 1;
+            using (var o = new Bitmap(Math.Max(1, (int)(fr.W * s)), Math.Max(1, (int)(fr.H * s)), PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(o))
+                    g.DrawImage(bmp, new Rectangle(0, 0, o.Width, o.Height), new Rectangle(fr.L - wr.L, fr.T - wr.T, fr.W, fr.H), GraphicsUnit.Pixel);
+                return new D { ["rect"] = R(fr), ["img"] = Img.Jpeg(o, 86) };
+            }
+        }
+    }
+}
+
+static class Img
+{
+    static readonly ImageCodecInfo jpg = Array.Find(ImageCodecInfo.GetImageEncoders(), c => c.MimeType == "image/jpeg");
+    public static string Jpeg(Bitmap b, long q)
+    {
+        using (var ms = new MemoryStream())
+        using (var p = new EncoderParameters(1))
+        {
+            p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, q);
+            b.Save(ms, jpg, p);
+            return "data:image/jpeg;base64," + Convert.ToBase64String(ms.ToArray());
+        }
+    }
+    public static string Png(Bitmap b) { using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); } }
+}

@@ -1,0 +1,40 @@
+'use strict';
+// Faux Windows, pour développer et tester l'interface sur n'importe quel système.
+module.exports = (host) => {
+  const names = ['Explorateur de fichiers', 'Discord', 'Spotify', 'Google Chrome', 'Steam', 'Visual Studio Code', 'OBS Studio', 'Bloc-notes', 'Calculatrice', 'Paint', 'Photos', 'Paramètres', 'Word', 'Excel', 'PowerPoint', 'Outlook', 'WhatsApp', 'VLC', 'Blender', 'Figma', 'Terminal', 'Firefox', 'Microsoft Edge', 'Horloge', 'Météo', 'Caméra'];
+  const apps = names.map((n) => ({ name: n, id: n === 'Explorateur de fichiers' ? 'Microsoft.Windows.Explorer' : 'app.' + n.replace(/\W/g, ''), target: 'C:\\Apps\\' + n + '.exe' }));
+  let wins = [['Discord', 'Discord'], ['Spotify', 'Spotify Premium'], ['Google Chrome', 'Nouvel onglet'], ['Visual Studio Code', 'main.js - nacre']]
+    .map(([n, t], i) => ({ hwnd: 100 + i, title: t, exe: 'C:\\Apps\\' + n + '.exe', aumid: 'app.' + n.replace(/\W/g, ''), min: i === 1, max: false }));
+  const st = { volume: { v: 46, mute: false }, brightness: 62, wifi: { available: true, on: true, name: 'Maison', bars: 4 }, bluetooth: { available: true, on: true }, dark: true, night: false, focus: false };
+  let playing = true;
+  const fg = () => ({ ...wins[2], app: true, desktop: false, fullscreen: false, rect: { x: 300, y: 120, w: 900, h: 560 } });
+  setTimeout(() => { host.emit('windows', wins); host.emit('foreground', fg()); }, 300);
+  const log = (host.calls = []);
+  return (m, a) => {
+    log.push({ m, a });
+    switch (m) {
+      case 'apps': return apps;
+      case 'windows': return wins;
+      case 'foreground': return fg();
+      case 'status': return st;
+      case 'volume': st.volume = { v: a.v, mute: false }; return true;
+      case 'mute': st.volume.mute = a.on; return true;
+      case 'brightness': st.brightness = a.v; return true;
+      case 'radio': st[a.kind].on = a.on; return st[a.kind];
+      case 'dark': case 'night': case 'focus': return (st[m] = a.on);
+      case 'media': if (a.cmd === 'toggle') playing = !playing; return { title: 'Face B', artist: 'Piste de démonstration', art: null, playing, pos: 61, dur: 214 };
+      case 'outputs': return [{ id: '1', name: 'Haut-parleurs (Realtek)', on: true }, { id: '2', name: 'Casque Bluetooth', on: false }];
+      case 'files': return a.q.length > 1 ? [{ name: a.q + ' - notes.docx', path: 'C:\\Users\\Moi\\Documents\\' + a.q + ' - notes.docx', type: '.docx' }] : [];
+      case 'trash': return { count: 3, size: 1024 };
+      case 'minimize': case 'restore': wins = wins.map((w) => (w.hwnd === a.hwnd ? { ...w, min: m === 'minimize' } : w)); host.emit('windows', wins); return true;
+      case 'close': wins = wins.filter((w) => w.hwnd !== a.hwnd); host.emit('windows', wins); return true;
+      case 'icon': case 'capwin': {
+        const d = process.env.NACRE_FIXTURES, fs = require('fs'); if (!d) return null;
+        if (m === 'icon') { const l = fs.readdirSync(d).filter((f) => /^i\d/.test(f)).sort(); let h = 0; for (const c of a.path) h = (h * 31 + c.charCodeAt(0)) >>> 0; return fs.readFileSync(d + '/' + l[h % l.length]).toString('base64'); }
+        return { rect: { x: 300, y: 120, width: 900, height: 560 }, img: 'data:image/png;base64,' + fs.readFileSync(d + '/win.png').toString('base64') };
+      }
+      case 'capture': return null;
+      default: return true;
+    }
+  };
+};
