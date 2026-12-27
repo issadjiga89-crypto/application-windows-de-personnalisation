@@ -17,7 +17,7 @@ static class Desktop
     public static void Start()
     {
         guard = new Timer { Interval = 700 };
-        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); if (iconsTop > 0) PlaceIcons(); };
+        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); if (iconsTop > 0 && tries < 3 && ++wait % 4 == 0) PlaceIcons(); };
         msg = new MsgWindow();
     }
 
@@ -51,10 +51,19 @@ static class Desktop
     {
         var l = IconList(); if (l == IntPtr.Zero) return;
         N.GetWindowRect(l, out var r); var v = SystemInformation.VirtualScreen;
-        if (r.T == v.Top + iconsTop && r.B == v.Bottom) return;
+        if (r.T == v.Top + iconsTop && r.B == v.Bottom) { tries = 3; return; }
+        tries++;
+        if (iconsTop > 0 && tries >= 3)
+        {
+            // Windows garde ses icônes où il veut : on les lui rend, une fois pour toutes, au lieu d'insister.
+            iconsTop = 0; refused = true; Program.Emit("log", "icônes du bureau : décalage refusé, abandonné");
+        }
         N.SetWindowPos(l, IntPtr.Zero, 0, iconsTop, v.Width, v.Height - iconsTop, 0x4014);
     }
-    public static bool IconsTop(int top) { if (top == iconsTop && top == 0) return true; iconsTop = Math.Max(0, Math.Min(200, top)); PlaceIcons(); if (iconsTop > 0) guard.Start(); return true; }
+    static int tries, wait; static bool refused;
+    public static bool IconsTop(int top) { if (refused && top > 0) return false; if (top == iconsTop) { if (top == 0) return true; } iconsTop = Math.Max(0, Math.Min(200, top)); tries = iconsTop > 0 ? 0 : 3; PlaceIcons(); if (iconsTop > 0) guard.Start(); return true; }
+    /// Appelée depuis un autre fil quand le moteur ne répond plus.
+    public static void Emergency() { foreach (var h in Trays()) N.ShowWindowAsync(h, 5); }
 
     static List<IntPtr> Trays()
     {
@@ -178,7 +187,7 @@ static class Desktop
                 if (N.FindWindowEx(t, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
                 {
                     var ww = N.FindWindowEx(IntPtr.Zero, t, "WorkerW", null);
-                    if (ww != IntPtr.Zero) parent = ww;
+                    if (ww != IntPtr.Zero && N.FindWindowEx(ww, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero) parent = ww;
                 }
                 return true;
             }, IntPtr.Zero);

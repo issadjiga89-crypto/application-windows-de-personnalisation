@@ -29,8 +29,8 @@ test('applications : outils sensibles et accessoires masqués, le reste visible'
 });
 test('mise à jour depuis la 1.0 : choix gardés, anciens défauts corrigés', () => {
   const o = merge(DEFAULTS, upgrade({ enabled: true, wallpaper: { id: 'horizon', quality: 0.75 }, dock: { icons: 'glass', autohide: false, size: 61, gap: 8 }, bar: { height: 30 } }));
-  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v], [true, 'horizon', 1, 'color', 'smart', 61, 'smart', 2]);
-  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 2, dock: { icons: 'glass' } }).dock.icons, 'glass');
+  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 3, 'blue', 'classic']);
+  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 3, dock: { icons: 'color' } }).dock.icons, 'color');
 });
 test('icônes : chaque dessin devient une tuile pleine', () => {
   const S = 128, paint = (f) => { const m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = f(x, y); if (c) m.d.set([...c, 255], at(m, x, y)); } return m; }, near = (x, y, r) => Math.hypot(x - 64, y - 64) < r, px = (m, x, y) => [...m.d.slice(at(m, x, y), at(m, x, y) + 4)];
@@ -42,4 +42,15 @@ test('icônes : chaque dessin devient une tuile pleine', () => {
   const white = compose(paint((x, y) => near(x, y, 30 + 20 * Math.sin(Math.atan2(y - 64, x - 64) * 6)) && [255, 255, 255]), { plate: 'transparent', name: 'Paramètres' }); assert.ok(Math.min(...px(white.tile, T / 2, 12).slice(0, 3)) < 200, 'un dessin blanc reçoit un fond coloré');
   for (const a of [zoom, framed, white]) { assert.equal(px(a.tile, 0, 0)[3], 0); assert.equal(px(a.tile, T / 2, T / 2)[3], 255); }
   assert.equal(compose(blank(32)), null);
+});
+
+test('mise à jour depuis la 1.1 : verre bleuté proposé, réglage personnel respecté', () => {
+  const old = { tone: 'dark', tint: 0.3, blur: 0.25, refraction: 0.6, aberration: 0.35, rim: 0.6, accent: '#ff5d8f' };
+  const a = merge(DEFAULTS, upgrade({ v: 2, glass: old, dock: { icons: 'color', pins: [{ id: 'x' }] }, control: { modules: ['wifi'] } }));
+  assert.deepEqual([a.glass.tone, a.glass.accent, a.dock.icons, a.dock.pins.length, a.control.modules.includes('lock')], ['blue', '#2f8dff', 'glass', 1, true]);
+  const b = merge(DEFAULTS, upgrade({ v: 2, glass: { ...old, tint: 0.7 } })); assert.deepEqual([b.glass.tone, b.glass.tint], ['dark', 0.7]);
+});
+test('icônes : logo en relief, plaque translucide retirée', () => {
+  const S = 128, m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = x > 24 && x < 104 && y > 24 && y < 104; m.d.set(i ? [0, 110, 240, 255] : [200, 210, 230, 70], at(m, x, y)); }
+  const r = compose(m, { name: 'F' }); assert.ok(r.art && r.art.w === T); const c = at(r.art, T / 2, 8); assert.ok(r.art.d[c + 3] > 200 && r.art.d[c + 2] > 200, 'le carré plein occupe toute la tuile');
 });

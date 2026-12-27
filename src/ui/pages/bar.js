@@ -1,5 +1,6 @@
 import { $, api, on, start, store } from '../lib/page.js';
 import { icon, LOGO, esc } from '../lib/icons.js';
+import { net, btOn, volIcon, batHtml, battery } from '../lib/status.js';
 let fg, status = {}, media = null, open = null, bat = null, over = false, ready = false;
 const { boot, glass: G } = await start({ scene: (s) => { document.documentElement.style.setProperty('--h', s.config.bar.height + 'px'); if (ready) { surface(); draw(); } } });
 fg = boot.fg; status = boot.status || {};
@@ -25,7 +26,7 @@ const VIEW = {
   desktop: () => [{ t: 'Toutes les applications', ...A('launchpad') }, { t: 'Vue des fenêtres', ...A('taskview') }, { t: 'Afficher le bureau', ...A('desktop') }, 0, { t: 'Fond d’écran suivant', ...A('wallpaper-next') }, { t: 'Choisir un fond…', ...A('settings', 'fonds') }]
 };
 const MENUS = {
-  logo: () => [{ t: 'Réglages de Nacre…', ...A('settings') }, { t: 'Paramètres Windows…', ...A('url', 'ms-settings:') }, 0, { t: 'Montrer la barre des tâches (10 s)', ...A('taskbar-peek') }, 0, { t: 'Verrouiller', ...A('lock') }, { t: 'Mettre en veille', ...A('sleep') }, { t: 'Redémarrer…', ...A('restart') }, { t: 'Éteindre…', ...A('shutdown') }, 0, { t: 'Quitter Nacre', ...A('quit') }],
+  logo: () => [{ t: 'Réglages de Nacre…', ...A('settings') }, { t: 'Paramètres Windows…', ...A('url', 'ms-settings:') }, 0, { t: 'Rouvrir les fenêtres réduites', ...A('restore-all') }, { t: 'Montrer la barre des tâches (10 s)', ...A('taskbar-peek') }, 0, { t: 'Verrouiller', ...A('lock') }, { t: 'Mettre en veille', ...A('sleep') }, { t: 'Redémarrer…', ...A('restart') }, { t: 'Éteindre…', ...A('shutdown') }, 0, { t: 'Quitter Nacre', ...A('quit') }],
   app: () => (family() === 'desktop' ? [{ t: 'Toutes les applications', ...A('launchpad') }, { t: 'Rechercher…', ...A('spotlight') }, 0, { t: 'Réglages de Nacre…', ...A('settings') }] : [{ t: 'Réduire', ...A('win-min') }, { t: 'Agrandir ou rétablir', ...A('win-max') }, 0, CLOSE]),
   Fichier: () => FILE[family()](),
   Édition: () => [{ t: 'Annuler', ...K('undo', 'Ctrl Z') }, { t: 'Rétablir', ...K('redo', 'Ctrl Y') }, 0, { t: 'Couper', ...K('cut', 'Ctrl X') }, { t: 'Copier', ...K('copy', 'Ctrl C') }, { t: 'Coller', ...K('paste', 'Ctrl V') }, { t: 'Tout sélectionner', ...K('all', 'Ctrl A') }, ...(/web|doc|code|files/.test(family()) ? [0, { t: 'Rechercher…', ...K('find', 'Ctrl F') }] : [])],
@@ -40,10 +41,10 @@ function draw() {
   const app = fg && fg.app ? names.get(fg.hwnd) || pretty(fg.exe) || fg.title : 'Bureau';
   const m = k.menus ? shownMenus() : [];
   const left = `<button data-m="logo" aria-label="Menu Nacre">${LOGO(16)}</button><button id="name" data-m="app"><span>${esc(app)}</span></button>` + m.map((x) => `<button data-m="${x}">${x}</button>`).join('');
-  const v = status.volume, net = status.wifi || {};
+  const n = net(status);
   const right = (k.media && media && media.title ? `<button id="media" data-a="media-toggle" title="Lecture ou pause">${icon(media.playing ? 'pause' : 'play', 13)}<span>${esc(media.title)}</span></button>` : '') +
-    (k.battery && bat ? `<button data-o="battery" title="Batterie : ${Math.round(bat.level * 100)} %"><span class="bat ${bat.charging ? 'plug' : bat.level < 0.2 ? 'low' : ''}"><i style="width:${Math.max(8, bat.level * 100)}%"></i></span></button>` : '') +
-    `<button data-o="sound" aria-label="Son">${icon(!v || v.mute || !v.v ? 'mute' : 'volume', 16)}</button><button data-o="network" aria-label="Réseau">${icon(net.wired ? 'wired' : 'wifi', 16)}</button><button data-o="spotlight" aria-label="Recherche">${icon('search', 15, 1.9)}</button><button data-o="control" aria-label="Centre de contrôle">${icon('control', 16)}</button><button data-o="calendar" id="clock"></button>`;
+    (k.battery && bat ? `<button data-o="battery" title="Batterie : ${Math.round(bat.level * 100)} %">${batHtml(bat)}</button>` : '') + (btOn(status) ? `<button data-o="bluetooth" title="Bluetooth activé">${icon('bluetooth', 15)}</button>` : '') +
+    `<button data-o="sound" aria-label="Son">${icon(volIcon(status), 16)}</button><button data-o="network" aria-label="Réseau" title="${esc(n.t)}">${icon(n.i, 16)}</button><button data-o="spotlight" aria-label="Recherche">${icon('search', 15, 1.9)}</button><button data-o="control" aria-label="Centre de contrôle">${icon('control', 16)}</button><button data-o="calendar" id="clock"></button>`;
   // On ne reconstruit que ce qui change : un bouton remplacé entre l'appui et le relâchement perdrait le clic
   if (drawn !== left + right) { drawn = left + right; $('#left').innerHTML = left; $('#right').innerHTML = right; }
   document.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', open === 'menu' && b.dataset.m === lastMenu));
@@ -63,7 +64,7 @@ const show = (b) => { lastMenu = b.dataset.m; const r = b.getBoundingClientRect(
 document.addEventListener('mousedown', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.m) { if (open === 'menu' && lastMenu === b.dataset.m) api('close'); else show(b); }
-  else if (b.dataset.o) { const r = b.getBoundingClientRect(); api('popover', { view: b.dataset.o, data: { x: r.left + r.width / 2, bat: bat && { level: bat.level, charging: bat.charging, left: bat.charging ? bat.chargingTime : bat.dischargingTime } } }); } else if (b.dataset.a) api('act', { id: b.dataset.a });
+  else if (b.dataset.o) { const r = b.getBoundingClientRect(); api('popover', { view: b.dataset.o, data: { x: r.left + r.width / 2 } }); } else if (b.dataset.a) api('act', { id: b.dataset.a });
 });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest('[data-m]'); if (b && open === 'menu' && b.dataset.m !== lastMenu) show(b); });
 on('shown', async ({ v, over: o, shot }) => {
@@ -71,5 +72,5 @@ on('shown', async ({ v, over: o, shot }) => {
   document.body.classList.toggle('away', !v); G.settle(); if (!v) setTimeout(() => { if (document.body.classList.contains('away')) { over = false; surface(); G.setShot(null); ink(); } }, 380);
 });
 on('fg', (f) => { fg = f; draw(); }); on('dock', (m) => { setModel(m); draw(); }); on('status', (s) => { status = s; draw(); }); on('media', (m) => { media = m; draw(); }); on('overlay', (v) => { open = v; draw(); });
-navigator.getBattery && navigator.getBattery().then((b) => { const f = () => { bat = Number.isFinite(b.dischargingTime) || !b.charging || b.level < 1 ? b : null; draw(); }; b.onlevelchange = b.onchargingchange = f; f(); });
+battery((b) => { bat = b; draw(); });
 ready = true; surface(); draw();

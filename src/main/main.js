@@ -10,7 +10,7 @@ const { Native } = require('./native');
 const { ACTIONS, ZONES, WINDOWS_PAGES } = require('./actions');
 const { score, calc, ENGINES, isUrl } = require('./search');
 const filter = require('./filter');
-const { compose } = require('./iconart');
+const { Worker } = require('worker_threads');
 const WALLS = require('../ui/lib/walls.json');
 
 const WIN = process.platform === 'win32';
@@ -41,8 +41,16 @@ const disp = () => screen.getPrimaryDisplay();
 const toPx = (r) => (WIN ? screen.dipToScreenRect(null, round(r)) : round(r));
 const toDip = (r) => (WIN ? screen.screenToDipRect(null, round(r)) : round(r));
 const round = (r) => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width ?? r.w), height: Math.round(r.height ?? r.h) });
-const DOCK_PAD = 9;
-const dockThick = () => c().dock.size + DOCK_PAD * 2 + 4;
+/** Mesures du dock selon sa présentation : s = icône, t = épaisseur, gap = distance au bord. */
+const layoutOf = (k) => (k.position === 'bottom' || k.layout !== 'full' ? k.layout : 'classic');
+function dockDims() {
+  const k = c().dock, l = layoutOf(k);
+  if (l === 'compact') { const s = Math.round(k.size * 0.74); return { layout: l, s, t: s + 14, gap: k.gap }; }
+  if (l === 'full') { const s = Math.round(k.size * 0.86); return { layout: l, s, t: s + 16, gap: 0 }; }
+  return { layout: l, s: k.size, t: k.size + 22, gap: k.gap };
+}
+const dockThick = () => dockDims().t;
+const dockGap = () => dockDims().gap;
 const barOn = () => c().enabled && c().bar.on;
 const dockOn = () => c().enabled && c().dock.on;
 
@@ -54,12 +62,12 @@ function taskbarInset() {
   return Math.max(0, total - (c().dock.position === 'bottom' ? res : 0));
 }
 // Seul un dock ou une barre toujours visible prend de la place : sinon les fenêtres disposent de tout l'écran.
-const dockReserve = () => (dockOn() && c().dock.hide === 'never' ? dockThick() + c().dock.gap * 2 : 0);
+const dockReserve = () => (dockOn() && c().dock.hide === 'never' ? dockThick() + dockGap() * 2 : 0);
 const barReserve = () => (barOn() && c().bar.hide === 'never' ? c().bar.height : 0);
 const barTop = () => (barOn() && c().bar.hide !== 'always' ? c().bar.height : 0);
 
 function dockBounds() {
-  const b = disp().bounds, k = c().dock, extra = Math.ceil(k.size * 1.1) + 60, t = dockThick() + k.gap + extra, inset = taskbarInset();
+  const b = disp().bounds, k = c().dock, extra = Math.ceil(k.size * 1.1) + 60, t = dockThick() + dockGap() + extra, inset = taskbarInset();
   const top = barTop();
   if (k.position === 'left') return { x: b.x, y: b.y + top, width: t + 140, height: b.height - top - inset };
   if (k.position === 'right') return { x: b.x + b.width - t - 140, y: b.y + top, width: t + 140, height: b.height - top - inset };
@@ -99,7 +107,7 @@ function scene(w) {
   const d = w && w.nacreDisplay ? w.nacreDisplay : disp();
   const b = alive(w) ? w.getBounds() : d.bounds;
   return {
-    config: c(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
+    config: c(), dims: dockDims(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
     eco: batterySaver && c().wallpaper.pauseBattery, hidden: !!(fg && fg.fullscreen), covered: !!(fg && fg.max && !fg.desktop),
     fileUrl: c().wallpaper.file ? pathToFileURL(c().wallpaper.file).href : '', dark: nativeTheme.shouldUseDarkColors
   };
@@ -161,7 +169,7 @@ async function apply() {
   const sf = disp().scaleFactor, res = Math.round(dockReserve() * sf), pos = cf.dock.position;
   await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek });
   await native.try('reserve', { top: Math.round(barReserve() * sf), bottom: pos === 'bottom' ? res : 0, left: pos === 'left' ? res : 0, right: pos === 'right' ? res : 0 });
-  await native.try('iconsTop', { top: cf.bar.on && cf.bar.hide === 'smart' ? Math.round(cf.bar.height * sf) : 0 });
+  await native.try('iconsTop', { top: cf.bar.on && cf.bar.hide === 'smart' && cf.bar.shiftIcons ? Math.round(cf.bar.height * sf) : 0 });
   layout(); setTimeout(holdPlaces, 400);
   await native.try('winTap', { on: cf.general.winTap !== 'none' });
   await syncWalls();
@@ -186,7 +194,9 @@ async function doWalls(force) {
     if (WIN && !native.mock) {
       w.showInactive();
       const px = toPx(d.bounds);
-      const mode = await native.try('attachWallpaper', { hwnd: hwnd(w), x: px.x, y: px.y, w: px.width, h: px.height });
+      // Au démarrage du PC, le bureau de Windows n'est pas encore prêt : on patiente au lieu d'abandonner
+      let mode = null; for (let i = 0; i < 24 && alive(w); i++) { mode = await native.try('attachWallpaper', { hwnd: hwnd(w), x: px.x, y: px.y, w: px.width, h: px.height }); if (mode && mode !== 'absent') break; await sleep(i < 6 ? 500 : 1500); }
+      if (!alive(w)) continue;
       log('fond attaché :', mode);
       if (!mode || mode === 'absent') { w.hide(); await stillWallpaper(w); }
     } else w.showInactive();
@@ -202,28 +212,41 @@ async function stillWallpaper(w) {
 }
 
 // ───────────────────────── Applications et dock ─────────────────────────
-const iconDir = () => path.join(app.getPath('userData'), 'icones-2');
+const iconDir = () => path.join(app.getPath('userData'), 'icones-3');
 const iconMem = new Map();
 const unpack = (img) => { const { width: w, height: h } = img.getSize(), b = img.toBitmap(), d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < d.length; i += 4) { const a = b[i + 3]; if (!a) continue; const k = 255 / a; d[i] = b[i + 2] * k; d[i + 1] = b[i + 1] * k; d[i + 2] = b[i] * k; d[i + 3] = a; } return { w, h, d }; };
 const pack = (m) => { const b = Buffer.alloc(m.w * m.h * 4); for (let i = 0; i < b.length; i += 4) { const a = m.d[i + 3], k = a / 255; b[i] = m.d[i + 2] * k; b[i + 1] = m.d[i + 1] * k; b[i + 2] = m.d[i] * k; b[i + 3] = a; } return nativeImage.createFromBitmap(b, { width: m.w, height: m.h }).toPNG(); };
-let artQueue = Promise.resolve();
-/** Tuile et dessin d'une application : { t, g } (adresses de fichiers), fabriqués une fois puis conservés. */
-function icon(ref, name) {
+// ── Atelier d'icônes, dans un fil séparé. Les icônes du dock passent avant celles préparées à l'avance.
+let maker = null, makeN = 0; const making = new Map();
+function compose(src, o) {
+  if (!maker) {
+    maker = new Worker(path.join(__dirname, 'iconworker.js')); maker.unref();
+    maker.on('message', ({ id, r, err }) => { const w = making.get(id); making.delete(id); if (err) log('icône', err); if (w) w(r || null); });
+    maker.on('error', (e) => { log('atelier', e.message); maker = null; for (const w of making.values()) w(null); making.clear(); });
+  }
+  return new Promise((r) => { const id = ++makeN; making.set(id, r); maker.postMessage({ id, src, ...o }); });
+}
+const slots = { busy: 0, urgent: [], later: [] };
+function turn(urgent) { return new Promise((r) => { slots[urgent ? 'urgent' : 'later'].push(r); pump(); }); }
+function pump() { while (slots.busy < 2 && (slots.urgent.length || (slots.later.length && slots.busy < 1))) { slots.busy++; (slots.urgent.shift() || slots.later.shift())(); } }
+/** Images d'une application : { t: tuile, g: monochrome, a: logo en relief }, fabriquées une fois puis conservées. */
+function icon(ref, name, urgent = true) {
   if (!ref) return Promise.resolve(null);
   if (iconMem.has(ref)) return iconMem.get(ref);
-  const f = path.join(iconDir(), crypto.createHash('sha1').update(ref).digest('hex')), url = () => ({ t: pathToFileURL(f + '-t.png').href, g: pathToFileURL(f + '-g.png').href });
+  const f = path.join(iconDir(), crypto.createHash('sha1').update(ref).digest('hex')), url = (k) => pathToFileURL(f + k).href;
   const p = (async () => {
-    if (!fs.existsSync(f + '-g.png')) {
-      const r = await native.try('icon', { path: ref, size: 256 }); if (!r || !r.img) return null;
-      // Une icône à la fois, pour ne jamais figer l'interface
-      const made = (artQueue = artQueue.then(async () => {
-        await sleep(0); const src = nativeImage.createFromBuffer(Buffer.from(r.img, 'base64')); if (src.isEmpty()) return null;
-        const a = compose(unpack(src), { plate: r.plate, name }); if (!a) return null;
-        fs.mkdirSync(iconDir(), { recursive: true }); fs.writeFileSync(f + '-t.png', pack(a.tile)); fs.writeFileSync(f + '-g.png', pack(a.glyph)); return true;
-      }).catch((e) => { log('icône', ref, e.message); return null; }));
-      if (!(await made)) return null;
+    if (!fs.existsSync(f + '-a.png')) {
+      await turn(urgent);
+      try {
+        const r = await native.try('icon', { path: ref, size: 256 }); if (!r || !r.img) return null;
+        const src = nativeImage.createFromBuffer(Buffer.from(r.img, 'base64')); if (src.isEmpty()) return null;
+        const m = await compose(unpack(src), { plate: r.plate, name }); if (!m) return null;
+        await fs.promises.mkdir(iconDir(), { recursive: true });
+        // Le logo est écrit en dernier : sa présence garantit que les trois fichiers sont complets
+        await fs.promises.writeFile(f + '-t.png', pack(m.tile)); await fs.promises.writeFile(f + '-g.png', pack(m.glyph)); await fs.promises.writeFile(f + '-a.png', pack(m.art));
+      } catch (e) { log('icône', ref, e.message); return null; } finally { slots.busy--; pump(); }
     }
-    const u = url(); iconReady.set(ref, u); return u;
+    const u = { t: url('-t.png'), g: url('-g.png'), a: url('-a.png') }; iconReady.set(ref, u); return u;
   })();
   iconMem.set(ref, p);
   p.then((r) => { if (!r) setTimeout(() => iconMem.delete(ref), 60000); });
@@ -245,7 +268,7 @@ async function loadApps() {
     const pins = []; for (const r of want) { const a = apps.find((x) => r.test(x.name) || (r === want[0] && isExplorer(x))); if (a && pins.length < 9) pins.push({ id: a.id, name: a.name, target: a.target }); }
     cfg.set({ dock: { pins } }); broadcast('config', c());
   }
-  broadcast('apps', apps.length); pushDock(); warmIcons();
+  broadcast('apps', apps.length); pushDock(); setTimeout(warmIcons, process.argv.includes('--demarrage') && process.uptime() < 60 ? 20000 : 1500);
 }
 const isHidden = (a) => filter.isHidden(a, c().apps);
 const visibleApps = () => apps.filter((a) => !isHidden(a));
@@ -253,11 +276,17 @@ const visibleApps = () => apps.filter((a) => !isHidden(a));
 let warming = false;
 async function warmIcons() {
   if (warming) return; warming = true; let n = 0;
-  try { for (const a of [...visibleApps(), ...apps.filter(isHidden)]) { if (quitting) return; if (isExplorer(a) || iconReady.has(appRef(a))) continue; await icon(appRef(a), a.name); if (++n % 10 === 0) broadcast('apps', apps.length); } }
+  try { for (const a of [...visibleApps(), ...apps.filter(isHidden)]) { if (quitting) return; if (isExplorer(a) || iconReady.has(appRef(a))) continue; await icon(appRef(a), a.name, false); await sleep(40); if (++n % 10 === 0) broadcast('apps', apps.length); } }
   finally { warming = false; } if (n) broadcast('apps', apps.length);
 }
-const appView = (a) => { const i = iconReady.get(appRef(a)); return { id: a.id, name: a.name, glyph: isExplorer(a) ? 'folder' : null, icon: !isExplorer(a) && i ? i.t : null }; };
-const pic = async (a) => { const x = isExplorer(a) ? null : await icon(appRef(a), a.name); return { icon: x && x.t, line: x && x.g, glyph: isExplorer(a) ? 'folder' : null }; };
+const appView = (a) => { const i = iconReady.get(appRef(a)); return { id: a.id, name: a.name, glyph: isExplorer(a) ? 'folder' : null, icon: !isExplorer(a) && i ? i.t : null, art: !isExplorer(a) && i ? i.a : null }; };
+const pic = async (a) => { const x = isExplorer(a) ? null : await icon(appRef(a), a.name); return { icon: x && x.t, line: x && x.g, art: x && x.a, glyph: isExplorer(a) ? 'folder' : null }; };
+/** Pour le dock : jamais d'attente. Une fenêtre s'affiche tout de suite, son icône arrive quand elle est prête. */
+function picNow(a) {
+  if (isExplorer(a)) return { icon: null, line: null, art: null, glyph: 'folder' };
+  const ref = appRef(a), x = iconReady.get(ref); if (!x) icon(ref, a.name).then((u) => u && pushDock());
+  return { icon: x ? x.t : null, line: x ? x.g : null, art: x ? x.a : null, glyph: null };
+}
 const appById = (id) => apps.find((a) => a.id === id);
 function matches(a, w) {
   if (a.id && w.aumid && a.id.toLowerCase() === w.aumid.toLowerCase()) return true;
@@ -265,12 +294,12 @@ function matches(a, w) {
   if (t && t === (w.exe || '').toLowerCase()) return true;
   return isExplorer(a) && /\\explorer\.exe$/i.test(w.exe || '');
 }
-async function dockModel() {
+function dockModel() {
   const k = c().dock, items = [], used = new Set();
   for (const p of k.pins || []) {
     const a = { ...p, ...(appById(p.id) || {}) };
     const ws = wins.filter((w) => !used.has(w.hwnd) && matches(a, w)); ws.forEach((w) => used.add(w.hwnd));
-    items.push({ key: p.id || p.exe, name: a.name, id: a.id, exe: a.exe, target: a.target, pinned: true, windows: ws, ...(await pic(a)) });
+    items.push({ key: p.id || p.exe, name: a.name, id: a.id, exe: a.exe, target: a.target, pinned: true, windows: ws, ...picNow(a) });
   }
   if (k.showRunning) {
     const g = new Map();
@@ -280,18 +309,22 @@ async function dockModel() {
       if (!g.has(key)) g.set(key, { key, name: a ? a.name : base(w.exe) || w.title, id: a && a.id, exe: a ? undefined : w.exe, target: a ? a.target : w.exe, pinned: false, windows: [], a });
       g.get(key).windows.push(w);
     }
-    for (const it of g.values()) { Object.assign(it, await pic(it.a || { name: it.name, exe: it.exe, target: it.exe })); delete it.a; items.push(it); }
+    for (const it of g.values()) { Object.assign(it, picNow(it.a || { name: it.name, exe: it.exe, target: it.exe })); delete it.a; items.push(it); }
   }
   const act = fg && fg.app ? fg.hwnd : 0;
-  return { items: items.map((i) => ({ ...i, running: i.windows.length > 0, active: i.windows.some((w) => w.hwnd === act) })), trash };
+  return { items: items.map((i) => ({ ...i, running: i.windows.length > 0, active: i.windows.some((w) => w.hwnd === act) })), trash, fresh };
 }
-let dockBusy = false, dockAgain = false, lastModel = '', model = { items: [] };
-async function pushDock(force) {
-  if (dockBusy) { dockAgain = true; return; }
-  dockBusy = true;
-  try { model = await dockModel(); const s = JSON.stringify(model); if (force || s !== lastModel) { lastModel = s; send(W.dock, 'dock', model); send(W.bar, 'dock', model); } }
-  finally { dockBusy = false; if (dockAgain) { dockAgain = false; pushDock(); } }
+let lastModel = '', model = { items: [] };
+function pushDock(force) { model = dockModel(); const j = JSON.stringify(model); if (force || j !== lastModel) { lastModel = j; send(W.dock, 'dock', model); send(W.bar, 'dock', model); } }
+
+// ── Nouveaux téléchargements : pastille sur le dossier du dock ──
+let fresh = 0, seenAt = Date.now(), dlT;
+const downloads = () => app.getPath('downloads');
+async function countFresh() {
+  let n = 0; try { for (const e of await fs.promises.readdir(downloads(), { withFileTypes: true })) { if (e.name.startsWith('.') || /\.(crdownload|part|tmp|download|opdownload|ini)$/i.test(e.name)) continue; const t = await fs.promises.stat(path.join(downloads(), e.name)).catch(() => null); if (t && Math.max(t.birthtimeMs, t.ctimeMs) > seenAt) n++; } } catch { /* dossier absent */ }
+  if (n !== fresh) { fresh = n; pushDock(); }
 }
+function watchDownloads() { try { fs.watch(downloads(), () => { clearTimeout(dlT); dlT = setTimeout(countFresh, 1200); }).on('error', () => {}); } catch { /* dossier absent */ } }
 function launch(a) {
   if (!a) return;
   countUse('app:' + (a.id || a.exe));
@@ -316,7 +349,19 @@ async function onTarget(m, a) {
   try { return await native.call(m, a); }
   catch (e) { if (/admin/.test(e.message)) hud({ icon: 'lock', text: 'Application protégée', sub: 'Lancée en administrateur, Windows interdit de la piloter.' }); else log(m, e.message); return null; }
 }
-const activate = (w) => (w.min ? restore(w.hwnd) : native.try('activate', { hwnd: w.hwnd }));
+const activate = (w) => (w.min ? restore(w.hwnd) : reopen('activate', w.hwnd));
+/** Rouvre une fenêtre. En cas de refus, on ne laisse jamais l'utilisateur sans solution : la barre de Windows revient. */
+async function reopen(m, h, quiet) {
+  try { return await native.call(m, { hwnd: h, quiet }, 4000); }
+  catch (e) {
+    log(m, e.message); peekTaskbar(20000);
+    hud({ icon: 'window', text: /bloquee/.test(e.message) ? 'Cette fenêtre ne répond pas' : 'Windows refuse de rouvrir la fenêtre', sub: 'Clique dessus dans la barre des tâches.' }, 4500); return null;
+  }
+}
+async function restoreAll() {
+  const n = await native.try('restoreAll', {}, 20000); if (n === null) peekTaskbar(20000);
+  hud({ icon: 'windows', text: n ? `${n} fenêtre${n > 1 ? 's' : ''} rouverte${n > 1 ? 's' : ''}` : 'Aucune fenêtre réduite' });
+}
 
 // ── Animation « génie » ──
 let fxBusy = false;
@@ -345,14 +390,14 @@ async function minimize(h) {
 }
 async function restore(h) {
   const s = shots.get(h);
-  if (!canFx() || !s) return native.try('restore', { hwnd: h });
+  if (!canFx() || !s) return reopen('restore', h);
   fxBusy = true;
   try {
     const ready = fxOnce('ready', 500);
     send(W.fx, 'fx', { ...s, to: dockTarget(h), dir: -1, side: c().dock.position, speed: c().windows.speed });
     W.fx.showInactive(); await ready;
     const done = fxOnce('done', 1800); send(W.fx, 'fx-go'); await done;
-    await native.try('restore', { hwnd: h, quiet: true }); await sleep(70);
+    await reopen('restore', h, true); await sleep(70);
   } finally { if (alive(W.fx)) W.fx.hide(); fxBusy = false; shots.delete(h); }
 }
 const local = (r) => { const b = disp().bounds; return { x: r.x - b.x, y: r.y - b.y, w: r.width, h: r.height }; };
@@ -367,11 +412,12 @@ function placeLights() {
 }
 
 // ── Masquage intelligent : la barre et le dock décident chacun de leur côté ──
-const VIEW_BAR = ['menu', 'control', 'calendar', 'sound', 'network', 'battery'];
+const VIEW_BAR = ['menu', 'control', 'calendar', 'sound', 'network', 'bluetooth', 'battery'];
+let overlayFrom = 'bar';
 const hits = (a, b, m = 6) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > m && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > m;
 /** Zone réellement occupée par le dock, d'après ce que la page a dessiné. */
 function dockZone() {
-  const b = disp().bounds, k = c().dock, t = dockThick() + k.gap, r = dockRects['@dock'], o = dockBounds();
+  const b = disp().bounds, k = c().dock, t = dockThick() + dockGap(), r = dockRects['@dock'], o = dockBounds();
   if (k.position === 'left') return { x: b.x, y: r ? o.y + r.y : b.y, width: t, height: r ? r.h : b.height };
   if (k.position === 'right') return { x: b.x + b.width - t, y: r ? o.y + r.y : b.y, width: t, height: r ? r.h : b.height };
   return { x: r ? o.x + r.x : b.x, y: b.y + b.height - t - taskbarInset(), width: r ? r.w : b.width, height: t };
@@ -398,11 +444,11 @@ function wanted(n, p, b, full) {
   const k = c()[n], mode = k.hide, on = shown[n];
   if (full) return false;
   if (mode === 'never' || overlay === 'launchpad') return true;
-  if (on && overlay && (n === 'bar' ? VIEW_BAR : ['menu']).includes(overlay)) return true;
+  if (on && overlay && VIEW_BAR.includes(overlay) && (overlay === 'menu' || overlayFrom === n)) return true;
   if (mode === 'smart' && !cover[n]) return true;
   if (!(p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height)) return (dwell[n] = 0, false);
   const pos = n === 'bar' ? 'top' : k.position, d = { top: p.y - b.y, left: p.x - b.x, right: b.x + b.width - 1 - p.x, bottom: b.y + b.height - 1 - p.y }[pos];
-  if (on) return d <= (n === 'bar' ? k.height + 10 : dockThick() + k.gap * 2 + 14);
+  if (on) return d <= (n === 'bar' ? k.height + 10 : dockThick() + dockGap() * 2 + 14);
   // Il faut insister un instant sur le bord. En haut à droite, on laisse la place aux boutons des fenêtres.
   if (d > 1 || (n === 'bar' && cover.bar && p.x > b.x + b.width - 170)) return (dwell[n] = 0, false);
   if (!dwell[n]) dwell[n] = Date.now(); return Date.now() - dwell[n] >= (n === 'bar' ? 170 : 90);
@@ -427,19 +473,19 @@ function fitNew() {
 
 // ───────────────────────── Overlay : recherche, contrôle, applications, menus ─────────────────────────
 let overlay = null, overlayAt = 0;
-const LIVE = ['control', 'sound', 'network'];
+const LIVE = ['control', 'sound', 'network', 'bluetooth', 'battery'];
 async function openOverlay(view, data = {}) {
   if (!alive(W.overlay)) return;
   if (overlay === view && !data.force) return closeOverlay(true);
   if (Date.now() - overlayAt < 180 && overlayLast === view) return; // le clic qui vient de fermer ne doit pas rouvrir
-  const b = disp().bounds, was = overlay; overlay = view;
+  const b = disp().bounds, was = overlay; overlay = view; overlayFrom = data.up ? 'dock' : 'bar';
   let shot = null;
   // Le verre réfracte ce qui se trouve réellement derrière ; sur le bureau nu, on garde le fond vivant.
   if (!was && view !== 'launchpad' && wins.some((w) => !w.min)) { const px = toPx(b); shot = await native.try('capture', { x: px.x, y: px.y, w: px.width, h: px.height, div: 2 }, 600); }
   if (overlay !== view) return;
   place(W.overlay, b);
   send(W.overlay, 'scene', scene(W.overlay));
-  send(W.overlay, 'open', { view, data, shot, was: !!was, top: barTop(), bottom: dockOn() && c().dock.position === 'bottom' ? dockThick() + c().dock.gap : 0 });
+  send(W.overlay, 'open', { view, data, shot, was: !!was, top: barTop(), bottom: dockOn() && c().dock.position === 'bottom' ? dockThick() + dockGap() : 0 });
   W.overlay.show(); W.overlay.moveTop(); W.overlay.focus();
   // La barre et le dock restent cliquables : on passe d'un menu à l'autre sans fermer
   for (const w of [W.bar, W.dock]) if (alive(w) && w.isVisible()) w.moveTop();
@@ -456,17 +502,25 @@ async function closeOverlay(refocus) {
   if (!overlay && alive(W.overlay)) W.overlay.hide();
 }
 
+/** État du réseau pour la barre : léger, relu toutes les quelques secondes. */
+let netBusy = false;
+async function refreshNet() {
+  if (netBusy || !c().enabled) return; netBusy = true;
+  const s = await native.try('net', {}, 12000); netBusy = false; if (!s) return;
+  const j = JSON.stringify([status.link, status.wifi, status.bluetooth]); Object.assign(status, s);
+  if (j !== JSON.stringify([status.link, status.wifi, status.bluetooth])) broadcast('status', status);
+}
 async function refreshStatus() {
-  const s = await native.try('status'); if (!s) return;
-  status = s; broadcast('status', status);
+  refreshNet(); const s = await native.try('status'); if (!s) return;
+  status = { ...status, ...s }; broadcast('status', status);
 }
 async function pushMedia() { const m = await native.try('media', {}); broadcast('media', m); return m; }
 
 let hudT;
-function hud(d) {
+function hud(d, ms = 1500) {
   if (!c().general.hud || !alive(W.hud)) return;
   send(W.hud, 'scene', scene(W.hud)); send(W.hud, 'hud', d); W.hud.showInactive(); W.hud.moveTop();
-  clearTimeout(hudT); hudT = setTimeout(() => { send(W.hud, 'hud', null); hudT = setTimeout(() => alive(W.hud) && W.hud.hide(), 260); }, 1500);
+  clearTimeout(hudT); hudT = setTimeout(() => { send(W.hud, 'hud', null); hudT = setTimeout(() => alive(W.hud) && W.hud.hide(), 260); }, ms);
 }
 
 // ───────────────────────── Actions ─────────────────────────
@@ -486,7 +540,9 @@ async function act(id, arg) {
   log('action', id);
   const target = fg && fg.app ? fg.hwnd : 0;
   switch (id) {
-    case 'spotlight': case 'control': case 'launchpad': case 'calendar': case 'sound': case 'network': return openOverlay(id);
+    case 'spotlight': case 'control': case 'launchpad': case 'calendar': case 'sound': case 'network': case 'bluetooth': case 'battery': return openOverlay(id);
+    case 'restore-all': return restoreAll();
+    case 'airplane': { const on = ['wifi', 'bluetooth'].some((k) => status[k] && status[k].on); for (const k of ['wifi', 'bluetooth']) if (status[k] && status[k].available) { const x = await native.try('radio', { kind: k, on: !on }); if (x) status[k] = x; } broadcast('status', status); return refreshNet(); }
     case 'settings': closeOverlay(false); return openSettings(arg);
     case 'toggle-dock': return setConfig({ dock: { on: !c().dock.on } });
     case 'toggle-bar': return setConfig({ bar: { on: !c().bar.on } });
@@ -545,10 +601,10 @@ async function act(id, arg) {
   }
 }
 let peekT;
-function peekTaskbar() {
+function peekTaskbar(ms = 10000) {
   if (c().general.taskbar !== 'hide') return;
   peek = true; native.try('taskbar', { hide: false }); if (alive(W.dock)) W.dock.hide();
-  clearTimeout(peekT); peekT = setTimeout(() => { peek = false; if (c().enabled) { native.try('taskbar', { hide: c().general.taskbar === 'hide' }); showInactive(W.dock); } }, 10000);
+  clearTimeout(peekT); peekT = setTimeout(() => { peek = false; if (c().enabled) { native.try('taskbar', { hide: c().general.taskbar === 'hide' }); showInactive(W.dock); } }, ms);
 }
 
 // ───────────────────────── Raccourcis clavier ─────────────────────────
@@ -602,6 +658,7 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Réglages de Nacre', click: () => openSettings() },
     { label: c().enabled ? 'Désactiver et revenir à Windows' : 'Activer Nacre', click: () => setConfig({ enabled: !c().enabled, welcomed: true }) },
+    { type: 'separator' }, { label: 'Rouvrir toutes les fenêtres réduites', click: restoreAll }, { label: 'Montrer la barre des tâches (20 s)', click: () => peekTaskbar(20000) },
     { type: 'separator' }, { label: 'Quitter Nacre', click: () => app.quit() }
   ]));
 }
@@ -654,11 +711,16 @@ const api = {
     setConfig({ dock: { pins: [...pins, a.id ? { id: a.id, name: a.name, target: a.target } : { exe: a.exe, name: a.name }] } });
   },
   menu: ({ items, x, y, up, side }, w) => { const b = w.getBounds(), d = disp().bounds; return openOverlay('menu', { items, x: x + b.x - d.x, y: y + b.y - d.y, up, side, force: true }); },
-  popover: ({ view, data }) => openOverlay(view, data || {}),
+  popover: ({ view, data }, w) => { const b = w.getBounds(), d = disp().bounds, k = data || {}; return openOverlay(view, { ...k, x: (k.x || 0) + b.x - d.x, up: w === W.dock }); },
+  'wifi-list': async (scan) => { try { return await native.call('wifiList', { scan: !!scan }, 12000); } catch (e) { return { err: /localisation/.test(e.message) ? 'localisation' : /sans-carte/.test(e.message) ? 'carte' : 'autre' }; } },
+  'wifi-connect': async ({ ssid, key }) => { const r = await native.try('wifiConnect', { ssid, key }, 25000); refreshNet(); return r || 'refus'; },
+  'wifi-disconnect': async () => { const r = await native.try('wifiDisconnect'); setTimeout(refreshNet, 800); return r; },
+  'bt-list': () => native.try('btList', {}, 9000),
+  power: () => native.try('power'), 'power-set': ({ k, v }) => native.try('powerSet', { k, v }), 'power-mode': (mode) => native.try('powerMode', { mode }),
   close: (refocus) => closeOverlay(refocus !== false),
   'menu-key': async (k) => { const h = fg && fg.app ? fg.hwnd : 0; await closeOverlay(false); if (!h || !MENU_KEYS[k]) return; if ((await onTarget('keysTo', { hwnd: h, combo: MENU_KEYS[k] })) === false) hud({ icon: 'keyboard', text: 'La fenêtre n’a pas répondu' }); },
   'new-folder': async () => { await closeOverlay(false); const d = app.getPath('desktop'); let n = 'Nouveau dossier'; for (let i = 2; fs.existsSync(path.join(d, n)); i++) n = `Nouveau dossier (${i})`; try { fs.mkdirSync(path.join(d, n)); hud({ icon: 'folder', text: 'Dossier créé sur le bureau', sub: n }); } catch (e) { log('dossier', e.message); hud({ icon: 'folder', text: 'Création impossible' }); } },
-  folder: (k) => { closeOverlay(false); if (k === 'pc') return exec('explorer.exe', ['shell:MyComputerFolder']); if (FOLDERS[k]) return shell.openPath(app.getPath(FOLDERS[k])); },
+  folder: (k) => { closeOverlay(false); if (k === 'pc') return exec('explorer.exe', ['shell:MyComputerFolder']); if (k === 'downloads') { seenAt = Date.now(); if (fresh) { fresh = 0; pushDock(); } } if (FOLDERS[k]) return shell.openPath(app.getPath(FOLDERS[k])); },
   'item-windows': async ({ key, op }) => { const it = model.items.find((i) => i.key === key); if (!it) return; if (op === 'close') it.windows.forEach((w) => onTarget('close', { hwnd: w.hwnd })); if (op === 'min') for (const w of it.windows) if (!w.min) await minimize(w.hwnd); if (op === 'new') launch(it); },
   search, files,
   'open-result': async (r) => {
@@ -679,7 +741,7 @@ const api = {
   media: async (cmd) => { const m = await native.try('media', { cmd }); if (cmd) setTimeout(pushMedia, 350); return m; },
   volume: (v) => { status.volume = { v, mute: false }; return native.try('volume', { v }); },
   brightness: (v) => { status.brightness = v; return native.try('brightness', { v }); },
-  radio: async ({ kind, on }) => { const r = await native.try('radio', { kind, on }); if (r) status[kind] = r; broadcast('status', status); return r; },
+  radio: async ({ kind, on }) => { const r = await native.try('radio', { kind, on }); if (r) status[kind] = r; broadcast('status', status); setTimeout(refreshNet, 2500); return r; },
   outputs: () => native.try('outputs'), 'set-output': (id) => native.try('setOutput', { id }),
   fx: (ev) => fxWait[ev] && fxWait[ev](),
   lights: (k) => { if (fg) act({ min: 'win-min', max: 'win-max', close: 'win-close' }[k]); },
@@ -720,7 +782,8 @@ app.whenReady().then(async () => {
   cfg = new Config(path.join(app.getPath('userData'), 'reglages.json'));
   clock.speed = c().wallpaper.speed;
   try { uses = JSON.parse(fs.readFileSync(usesFile(), 'utf8')); } catch { uses = {}; }
-  fs.rm(path.join(app.getPath('userData'), 'icones'), { recursive: true, force: true }, () => {}); // cache de la version 1.0
+  fs.rm(path.join(app.getPath('userData'), 'icones'), { recursive: true, force: true }, () => {}); // caches des versions précédentes
+  fs.rm(path.join(app.getPath('userData'), 'icones-2'), { recursive: true, force: true }, () => {});
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
   native.on('dead', () => dialog.showErrorBox('Nacre', 'Le moteur natif ne démarre pas. Vérifie que ton antivirus n’a pas bloqué NacreHost.exe, puis relance Nacre.'));
@@ -757,7 +820,9 @@ app.whenReady().then(async () => {
   setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
   setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media)) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
-  setInterval(loadApps, 10 * 60000);
+  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads();
+  // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
+  let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
   if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover }) });
 });

@@ -20,9 +20,9 @@ void main(){
   float bz=min(min(uRect.z,uRect.w)*.5,26.), h=clamp(1.+d/bz,0.,1.); float bend=(1.-sqrt(max(0.,1.-h*h)))*uRef*(1.-uFlat);
   vec2 off=-n*bend*bz*2.1; vec3 c;
   if(uAb>.01&&bend>.02) c=vec3(bg(px+off*(1.+uAb*.34)).r,bg(px+off).g,bg(px+off*(1.-uAb*.34)).b); else c=bg(px+off);
-  float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,1.12); c=mix(c,uTone,uTint);
+  float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,1.12); float gy=clamp((px.y-uRect.y)/max(uRect.w,1.),0.,1.); c=mix(c,uTone*(uTone.r>.5?mix(1.,.95,gy):mix(1.75,.7,gy)),uTint); c+=(1.-uFlat)*.035*(1.-gy)*(1.-gy);
   vec2 L=normalize(vec2(-.5,-.86)); float li=dot(n,L); float line=smoothstep(-1.9,-.7,d)*aa;
-  c+=uRim*(1.-uFlat)*(line*(.13+.62*pow(max(li,0.),1.6)+.34*pow(max(-li,0.),2.4))+.1*pow(h,3.)*(.35+.65*max(li,0.)));
+  c+=uRim*(1.-uFlat)*(line*(.24+.34*pow(max(li,0.),1.4)+.14*pow(max(-li,0.),2.))+.05*pow(h,3.)*(.35+.65*max(li,0.)));
   o=vec4(c*aa,aa+sh*(1.-aa))*uAlpha;
 }`;
 
@@ -126,7 +126,7 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     const { p, u } = this.g, light = k.tone === 'light' || (k.tone === 'auto' && !s.dark);
     const tint = light ? 0.42 + k.tint * 0.58 : k.tint; // le texte sombre exige un verre plus laiteux
     gl.useProgram(p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...(light ? [1, 0.985, 0.97] : [0.035, 0.025, 0.06]));
+    gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...(light ? [0.985, 0.99, 1] : k.tone === 'blue' ? [0.035, 0.1, 0.23] : [0.035, 0.035, 0.05]));
     gl.uniform1f(u.uLod, 5.2 + Math.log2(q)); gl.uniform1f(u.uAb, k.aberration);
     for (const e of els) {
       const veil = e.kind === 'veil', bar = e.kind === 'bar', small = e.kind === 'soft', ex = veil || bar ? 0 : 40;

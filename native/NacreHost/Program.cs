@@ -17,6 +17,9 @@ static class Program
     static readonly object OutLock = new object();
     public static Control Ui;
     static readonly BlockingCollection<Action> Slow = new BlockingCollection<Action>();
+    // Les ordres donnés aux fenêtres ont leur propre file : une application bloquée ne fige ni le reste ni la barre des tâches.
+    static readonly BlockingCollection<Action> WinQ = new BlockingCollection<Action>();
+    static readonly Dictionary<string, Func<D, object>> Win = new Dictionary<string, Func<D, object>>();
     static readonly Dictionary<string, Func<D, object>> Fast = new Dictionary<string, Func<D, object>>();
     static readonly Dictionary<string, Func<D, object>> Bg = new Dictionary<string, Func<D, object>>();
 
@@ -32,9 +35,10 @@ static class Program
 
         Ui = new Control(); Ui.CreateControl(); var _ = Ui.Handle;
         Register();
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 8; i++)
         {
-            var t = new Thread(() => { foreach (var a in Slow.GetConsumingEnumerable()) a(); }) { IsBackground = true };
+            var q = i < 4 ? Slow : WinQ;
+            var t = new Thread(() => { foreach (var a in q.GetConsumingEnumerable()) a(); }) { IsBackground = true };
             t.SetApartmentState(ApartmentState.STA); t.Start();
         }
         var reader = new Thread(() =>
@@ -47,6 +51,15 @@ static class Program
             Ui.BeginInvoke((Action)Application.Exit);
         }) { IsBackground = true };
         reader.Start();
+        // Gardien : si le moteur se bloque, la barre des tâches de Windows revient d'elle-même
+        new Thread(() =>
+        {
+            for (int late = 0; ; )
+            {
+                Thread.Sleep(2000); bool ok = false; using (var ev = new ManualResetEventSlim()) { try { Ui.BeginInvoke((Action)(() => { ok = true; try { ev.Set(); } catch { } })); ev.Wait(3000); } catch { return; } }
+                late = ok ? 0 : late + 1; if (late == 2) { Desktop.Emergency(); Emit("log", "moteur bloqué : barre des tâches rendue"); }
+            }
+        }) { IsBackground = true }.Start();
         Safe(Wins.Start); Safe(Desktop.Start); Safe(Sys.Start);
         Emit("ready", new D { ["os"] = Environment.OSVersion.Version.ToString() });
         Application.Run();
@@ -67,6 +80,7 @@ static class Program
             catch (Exception e) { Send(new D { ["id"] = id, ["e"] = e.Message }); }
         }
         if (Fast.TryGetValue(m, out var ff)) Ui.BeginInvoke((Action)(() => Run(ff)));
+        else if (Win.TryGetValue(m, out var wf)) WinQ.Add(() => { Run(wf); Wins.Refresh(); });
         else if (Bg.TryGetValue(m, out var bf)) Slow.Add(() => Run(bf));
         else Send(new D { ["id"] = id, ["e"] = "commande inconnue: " + m });
     }
@@ -84,16 +98,17 @@ static class Program
         Fast["ignore"] = a => { Wins.SetIgnored((System.Collections.IEnumerable)a["hwnds"]); return true; };
         Fast["windows"] = a => Wins.List();
         Fast["foreground"] = a => Wins.Foreground();
-        Fast["activate"] = a => Wins.Activate(H(a));
-        Fast["minimize"] = a => { Wins.Guard(H(a)); return Wins.Minimize(H(a), B(a, "quiet")); };
-        Fast["restore"] = a => Wins.RestoreWin(H(a), B(a, "quiet"));
-        Fast["toggleMax"] = a => { var h = H(a); Wins.Guard(h); N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; };
+        Win["activate"] = a => Wins.Activate(H(a));
+        Win["minimize"] = a => { Wins.Guard(H(a)); return Wins.Minimize(H(a), B(a, "quiet")); };
+        Win["restore"] = a => Wins.RestoreWin(H(a), B(a, "quiet"));
+        Win["toggleMax"] = a => { var h = H(a); Wins.Guard(h); N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; };
         Fast["allowed"] = a => { Wins.Guard(H(a)); return true; };
-        Bg["keysTo"] = a => Wins.KeysTo(H(a), S(a, "combo"));
-        Fast["fit"] = a => Wins.Fit(H(a), I(a, "top"), I(a, "gap"));
+        Win["keysTo"] = a => Wins.KeysTo(H(a), S(a, "combo"));
+        Win["restoreAll"] = a => Wins.RestoreAll();
+        Win["fit"] = a => Wins.Fit(H(a), I(a, "top"), I(a, "gap"));
         Fast["iconsTop"] = a => Desktop.IconsTop(I(a, "top"));
-        Fast["close"] = a => { Wins.Guard(H(a)); return N.PostMessage(H(a), 0x0112, (IntPtr)0xF060, IntPtr.Zero); };
-        Fast["snap"] = a => Wins.Snap(H(a), S(a, "zone"), I(a, "gap"));
+        Win["close"] = a => { Wins.Guard(H(a)); return N.PostMessage(H(a), 0x0112, (IntPtr)0xF060, IntPtr.Zero); };
+        Win["snap"] = a => Wins.Snap(H(a), S(a, "zone"), I(a, "gap"));
         Bg["capwin"] = a => Wins.Capture(H(a), I(a, "max", 0));
         Bg["capture"] = a => Desktop.Capture(I(a, "x"), I(a, "y"), I(a, "w"), I(a, "h"), I(a, "div", 2));
         Fast["keys"] = a => Input.Keys(S(a, "combo"));
@@ -120,6 +135,14 @@ static class Program
         Bg["setOutput"] = a => Sys.SetOutput(S(a, "id"));
         Bg["brightness"] = a => Sys.SetBrightness(I(a, "v"));
         Bg["radio"] = a => Sys.SetRadio(S(a, "kind"), B(a, "on"));
+        Bg["net"] = a => Net.State();
+        Bg["wifiList"] = a => Net.Wifi(B(a, "scan"));
+        Bg["wifiConnect"] = a => Net.Connect(S(a, "ssid"), S(a, "key"));
+        Bg["wifiDisconnect"] = a => Net.Disconnect();
+        Bg["btList"] = a => Net.Bluetooth();
+        Bg["power"] = a => Power.Read();
+        Bg["powerSet"] = a => Power.Set(S(a, "k"), I(a, "v"));
+        Bg["powerMode"] = a => Power.SetMode(S(a, "mode"));
         Bg["media"] = a => Sys.Media(S(a, "cmd"));
         Fast["dark"] = a => Sys.SetDark(B(a, "on"));
         Fast["night"] = a => Sys.SetNight(B(a, "on"), I(a, "strength", 50));

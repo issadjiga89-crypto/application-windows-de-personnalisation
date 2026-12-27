@@ -3,7 +3,7 @@
 Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, recherche, centre de contrôle, fonds d'écran vivants, animations de fenêtres et raccourcis clavier.
 
 ## Utiliser
-Lance `Nacre-Installation-1.1.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+Lance `Nacre-Installation-1.2.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
 | Par défaut | Action |
 |---|---|
@@ -17,6 +17,8 @@ Lance `Nacre-Installation-1.1.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + M
 
 ## Barre, dock et applications
 - **Affichage intelligent** : la barre et le dock s'effacent chacun de leur côté quand une fenêtre occupe leur place, et reviennent quand le pointeur touche le bord. « Masqué » et « Visible » existent aussi, séparément pour chacun.
+- **Quatre docks** : classique, îlots, compact et pleine largeur (Réglages > Dock).
+- **Centre de contrôle** : l'icône active ou coupe, le nom ouvre la liste (Wi-Fi, Bluetooth, batterie et veille).
 - **Icônes** : chaque application reçoit une tuile de même forme (`src/main/iconart.js`).
 - **Applications masquées** : les outils sensibles et accessoires de Windows sont cachés d'office (`src/main/filter.js`), modifiable dans Réglages > Applications.
 

@@ -1,4 +1,21 @@
 const P = {
+  wifi2: '<path d="M3.5 9.5a12.5 12.5 0 0 1 17 0" opacity=".3"/><path d="M6.5 13a8.3 8.3 0 0 1 11 0" /><path d="M9.4 16.3a4 4 0 0 1 5.2 0" /><circle cx="12" cy="19" r="1" fill="currentColor"/>',
+  wifi1: '<path d="M3.5 9.5a12.5 12.5 0 0 1 17 0" opacity=".3"/><path d="M6.5 13a8.3 8.3 0 0 1 11 0" opacity=".3"/><path d="M9.4 16.3a4 4 0 0 1 5.2 0" /><circle cx="12" cy="19" r="1" fill="currentColor"/>',
+  wifi0: '<path d="M3.5 9.5a12.5 12.5 0 0 1 17 0" opacity=".3"/><path d="M6.5 13a8.3 8.3 0 0 1 11 0" opacity=".3"/><path d="M9.4 16.3a4 4 0 0 1 5.2 0" opacity=".3"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
+  wifino: '<path d="M3.5 9.5a12.5 12.5 0 0 1 17 0" opacity=".3"/><path d="M6.5 13a8.3 8.3 0 0 1 11 0" opacity=".3"/><path d="M9.4 16.3a4 4 0 0 1 5.2 0" opacity=".3"/><circle cx="12" cy="19" r="1" fill="currentColor" opacity=".3"/><path d="M17.5 15.5v3M17.5 21h.01" stroke-width="2"/>',
+  wifierr: '<path d="M3.5 9.5a12.5 12.5 0 0 1 17 0" /><path d="M6.5 13a8.3 8.3 0 0 1 11 0" /><path d="M9.4 16.3a4 4 0 0 1 5.2 0" /><circle cx="12" cy="19" r="1" fill="currentColor"/><path d="M20 14v3.5M20 20.5h.01" stroke-width="2"/>',
+  wifioff: '<path d="M3.5 9.5a12.5 12.5 0 0 1 17 0" opacity=".3"/><path d="M6.5 13a8.3 8.3 0 0 1 11 0" opacity=".3"/><path d="M9.4 16.3a4 4 0 0 1 5.2 0" opacity=".3"/><circle cx="12" cy="19" r="1" fill="currentColor" opacity=".3"/><path d="m4.5 4.5 15 16"/>',
+  wirederr: '<rect x="8.5" y="3.5" width="7" height="6" rx="1.5"/><path d="M12 9.500v5M5.500 20v-3.500a2 2 0 0 1 2-2h5"/><path d="M18.500 14v3.500M18.500 20.500h.01" stroke-width="2"/>',
+  plane: '<path d="M10.300 4.200a1.700 1.700 0 0 1 3.400 0v5.100l6.800 4.200v2l-6.800-2v4l2 1.600V20.700L12 19.700l-3.700 1v-1.600l2-1.600v-4l-6.800 2v-2l6.800-4.200z"/>',
+  pencil: '<path d="m5 19 .9-3.900L15.700 5.300a1.900 1.900 0 0 1 2.700 0l.3.3a1.900 1.900 0 0 1 0 2.700L8.900 18.100zM14 7l3 3"/>',
+  battery: '<rect x="3" y="8" width="15.500" height="8.500" rx="2.500"/><path d="M21 11v2.500"/><rect x="5.300" y="10.300" width="7.500" height="3.900" rx="1" fill="currentColor" stroke="none"/>',
+  leaf: '<path d="M5 19c0-9 5-14 15-14 0 10-5 14.500-11.500 13.500M5 19c2-4.500 5-7 9-8.500"/>',
+  bolt: '<path d="M13 3.500 6 13.500h5l-1 7 7.500-10.500H12z"/>',
+  phones: '<path d="M4.500 15v-2.500a7.500 7.500 0 0 1 15 0V15"/><rect x="3.500" y="14" width="4" height="6" rx="1.800"/><rect x="16.500" y="14" width="4" height="6" rx="1.800"/>',
+  pad: '<path d="M7.500 8h9a4.500 4.500 0 0 1 4.400 3.700l.7 4a2.300 2.300 0 0 1-4 1.900L15.500 15h-7l-2.100 2.600a2.300 2.300 0 0 1-4-1.900l.7-4A4.500 4.500 0 0 1 7.500 8zM8 10.300v2.400M6.800 11.500h2.400M15.800 11.500h.01"/>',
+  mouse: '<rect x="7" y="3.500" width="10" height="17" rx="5"/><path d="M12 7v3"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>',
+  layout: '<rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M12 4.500v15M12 12h9"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   control: '<rect x="3" y="4" width="18" height="7" rx="3.5"/><circle cx="16.8" cy="7.5" r="1.4" fill="currentColor"/><rect x="3" y="13" width="18" height="7" rx="3.5"/><circle cx="7.2" cy="16.5" r="1.4" fill="currentColor"/>',
   apps: '<g fill="currentColor" stroke="none"><rect x="3.5" y="3.5" width="4.6" height="4.6" rx="1.4"/><rect x="9.7" y="3.5" width="4.6" height="4.6" rx="1.4"/><rect x="15.9" y="3.5" width="4.6" height="4.6" rx="1.4"/><rect x="3.5" y="9.7" width="4.6" height="4.6" rx="1.4"/><rect x="9.7" y="9.7" width="4.6" height="4.6" rx="1.4"/><rect x="15.9" y="9.7" width="4.6" height="4.6" rx="1.4"/><rect x="3.5" y="15.9" width="4.6" height="4.6" rx="1.4"/><rect x="9.7" y="15.9" width="4.6" height="4.6" rx="1.4"/><rect x="15.9" y="15.9" width="4.6" height="4.6" rx="1.4"/></g>',
@@ -47,3 +64,14 @@ export const icon = (n, s = 20, w = 1.6) => `<svg class="i" width="${s}" height=
 // Emblème : une coquille vue de face, arcs concentriques décentrés
 export const LOGO = (s = 18, mono = true) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="lg${s}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd9c4"/><stop offset=".4" stop-color="#f58fb6"/><stop offset=".72" stop-color="#9b8cf2"/><stop offset="1" stop-color="#7fe0d2"/></linearGradient></defs><g fill="none" stroke="${mono ? 'currentColor' : `url(#lg${s})`}" stroke-width="2.100" stroke-linecap="round"><path d="M12 21.200a9.200 9.200 0 1 1 9.200-9.200"/><path d="M12.600 17.200A5.200 5.200 0 1 1 17.200 12"/></g><circle cx="13.200" cy="13.200" r="2.100" fill="${mono ? 'currentColor' : `url(#lg${s})`}"/></svg>`;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/** Dessins en relief du dock : dossier, applications, corbeille. */
+const FS = '<path d="M5 15a5 5 0 0 1 5-5h12.500a5 5 0 0 1 3.600 1.500l2.900 3H54a5 5 0 0 1 5 5V24H5z" fill="url(#fa)"/><rect x="5" y="19" width="54" height="36" rx="5.500" fill="url(#fb)"/><path d="M5.700 24.500a5.500 5.500 0 0 1 5-4.700h42.600a5.500 5.500 0 0 1 5 4.700" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1"/>';
+const FD = '<defs><linearGradient id="fa" x2="0" y2="1"><stop stop-color="#3f9df0"/><stop offset="1" stop-color="#1f6fd0"/></linearGradient><linearGradient id="fb" x2="0" y2="1"><stop stop-color="#8fd0ff"/><stop offset="1" stop-color="#2f8df2"/></linearGradient><linearGradient id="gw" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cfdcf0"/></linearGradient></defs>';
+const on = (p) => `${FS}<g fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round" opacity=".95">${p}</g>`;
+const A3 = {
+  folder: FS, 'f-downloads': on('<path d="M32 27.500v15M25.500 36.500l6.500 6.500 6.500-6.500M24 48.500h16"/>'), 'f-documents': on('<path d="M23 31h18M23 38h18M23 45h11"/>'), 'f-pictures': on('<path d="m20 47 9-9.500 6 6 4-4 6 7"/><circle cx="39.500" cy="31.500" r="2.200"/>'),
+  apps: [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => `<rect x="${11.500 + x * 15}" y="${11.500 + y * 15}" width="11" height="11" rx="3.300" fill="url(#gw)"/>`)).join(''),
+  trash: '<path d="M15 20h34l-3.300 32.500a5 5 0 0 1-5 4.500H23.300a5 5 0 0 1-5-4.500z" fill="url(#gw)"/><rect x="11" y="13" width="42" height="7" rx="3.500" fill="url(#gw)"/><path d="M26 13v-2.500A2.500 2.500 0 0 1 28.500 8h7a2.500 2.500 0 0 1 2.500 2.500V13" fill="none" stroke="#e6eefb" stroke-width="3"/><path d="m25 28 1.300 21M32 28v21M39 28l-1.300 21" stroke="#7f95b8" stroke-width="2.800" stroke-linecap="round" fill="none"/>'
+};
+export const art = (n) => (A3[n] ? `<svg class="art3" viewBox="0 0 64 64" aria-hidden="true">${FD}${A3[n]}</svg>` : icon(n, 30));

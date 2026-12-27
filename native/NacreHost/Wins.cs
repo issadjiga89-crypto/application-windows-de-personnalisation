@@ -172,19 +172,41 @@ static class Wins
         return mi;
     }
 
+    /// Rouvre une fenêtre réduite et vérifie le résultat. On n'attend jamais la fenêtre elle-même :
+    /// si elle ne répond pas, le moteur, lui, doit continuer.
+    static bool Unminimize(IntPtr h)
+    {
+        if (!N.IsIconic(h)) return true;
+        N.ShowWindowAsync(h, 9); if (!N.Answers(h)) return !N.IsIconic(h); // bloquée : l'ordre est en attente, elle s'ouvrira dès qu'elle répondra
+        for (int i = 0; i < 25; i++) { if (!N.IsIconic(h)) return true; System.Threading.Thread.Sleep(20); }
+        N.PostMessage(h, 0x0112, (IntPtr)0xF120, IntPtr.Zero);          // demande de restauration classique
+        N.SwitchToThisWindow(h, true);                                   // même chemin qu'Alt + Tab, valable pour une application administrateur
+        for (int i = 0; i < 25; i++) { if (!N.IsIconic(h)) return true; System.Threading.Thread.Sleep(20); }
+        return false;
+    }
     public static bool Activate(IntPtr h)
     {
         if (!N.IsWindow(h)) return false;
-        if (N.IsIconic(h)) N.ShowWindowAsync(h, 9);
+        if (!Unminimize(h)) throw new Exception(N.Answers(h) ? "reduite" : "bloquee");
+        if (!N.Answers(h)) throw new Exception("bloquee");
         // Windows n'accorde le premier plan qu'au programme ayant reçu la dernière action : on en émet une, neutre.
         Input.Nudge();
         if (N.SetForegroundWindow(h) && N.GetForegroundWindow() == h) return true;
-        // Windows refuse parfois de donner le focus : on se rattache brièvement au fil actif.
-        uint me = N.GetCurrentThreadId(), other = N.GetWindowThreadProcessId(N.GetForegroundWindow(), out _);
+        // Windows refuse parfois de donner le focus : on se rattache brièvement au fil actif, sauf s'il est bloqué.
+        var fgw = N.GetForegroundWindow(); if (fgw != IntPtr.Zero && !N.Answers(fgw)) { N.SwitchToThisWindow(h, true); return true; }
+        uint me = N.GetCurrentThreadId(), other = N.GetWindowThreadProcessId(fgw, out _);
         N.AttachThreadInput(me, other, true);
         N.BringWindowToTop(h); N.SetForegroundWindow(h);
         N.AttachThreadInput(me, other, false);
         return true;
+    }
+    /// Après un ordre donné par Nacre, la liste est relue tout de suite, sans attendre un événement de Windows.
+    public static void Refresh() { Program.Ui.BeginInvoke((Action)(() => { listTimer.Stop(); listTimer.Start(); })); }
+    /// Secours : rouvre toutes les fenêtres réduites. Renvoie le nombre de fenêtres rouvertes.
+    public static int RestoreAll()
+    {
+        var l = new List<IntPtr>(); N.EnumWindows((h, p) => { if (IsApp(h) && N.IsIconic(h)) l.Add(h); return true; }, IntPtr.Zero);
+        int n = 0; foreach (var h in l) if (Unminimize(h)) n++; return n;
     }
 
     static int elevated = -1;
@@ -241,8 +263,8 @@ static class Wins
         try { a(); }
         finally { if (had) { ai.iMinAnimate = 1; N.SystemParametersInfo(0x49, 8, ref ai, 0); } }
     }
-    public static bool Minimize(IntPtr h, bool quiet) { Quiet(quiet, () => N.ShowWindow(h, 6)); return true; }
-    public static bool RestoreWin(IntPtr h, bool quiet) { Quiet(quiet, () => N.ShowWindow(h, 9)); return Activate(h); }
+    public static bool Minimize(IntPtr h, bool quiet) { Quiet(quiet, () => { N.ShowWindowAsync(h, 6); for (int i = 0; i < 20 && !N.IsIconic(h); i++) System.Threading.Thread.Sleep(15); }); return N.IsIconic(h); }
+    public static bool RestoreWin(IntPtr h, bool quiet) { Quiet(quiet, () => Unminimize(h)); return Activate(h); }
 
     public static bool Snap(IntPtr h, string zone, int gap)
     {
@@ -253,7 +275,7 @@ static class Wins
         if (zone == "min") { N.ShowWindowAsync(h, 6); return true; }
         if (zone == "close") return N.PostMessage(h, 0x0112, (IntPtr)0xF060, IntPtr.Zero);
         var cur = Mon(h); var wa = cur.rcWork;
-        if (N.IsZoomed(h) || N.IsIconic(h)) N.ShowWindow(h, 9);
+        if (N.IsZoomed(h) || N.IsIconic(h)) { N.ShowWindowAsync(h, 9); for (int i = 0; i < 25 && (N.IsZoomed(h) || N.IsIconic(h)); i++) System.Threading.Thread.Sleep(15); }
         N.GetWindowRect(h, out var wr); var fr = Frame(h);
         if (zone == "next" || zone == "prev")
         {

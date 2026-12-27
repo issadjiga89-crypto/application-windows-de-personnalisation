@@ -6,8 +6,6 @@ button:hover { background: var(--fill); } button.on { background: var(--fill2); 
 #name { font-weight: 750; max-width: 220px; } #name span { overflow: hidden; text-overflow: ellipsis; }
 #right button { padding: 0 7px; } #clock { font-variant-numeric: tabular-nums; font-weight: 600; }
 #media { max-width: 230px; color: var(--ink2); } #media span { overflow: hidden; text-overflow: ellipsis; }
-.bat { width: 24px; height: 12px; border: 1.3px solid currentColor; border-radius: 4px; padding: 1.4px; position: relative; } .bat::after { content: ''; position: absolute; right: -3.6px; top: 3px; width: 2px; height: 4px; background: currentColor; border-radius: 0 2px 2px 0; }
-.bat i { display: block; height: 100%; border-radius: 1.6px; background: currentColor; } .bat.low i { background: #ff5a52; } .bat.plug i { background: #5fe08b; }
 #bar.sombre { --ink: #17131f; --ink2: rgba(23,19,31,.74); --fill: rgba(23,19,31,.1); --fill2: rgba(23,19,31,.16); color: var(--ink); text-shadow: 0 0 7px rgba(255,255,255,.55); }
 #bar.claire { --ink: #fff; --ink2: rgba(255,255,255,.72); --fill: rgba(255,255,255,.13); --fill2: rgba(255,255,255,.2); color: var(--ink); text-shadow: 0 0 8px rgba(0,0,0,.4); }
 .away #bar { transform: translateY(-104%); } .away #gl { opacity: 0; transition: opacity .2s .12s; } #gl { transition: opacity .12s; }

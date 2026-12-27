@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
-  v: 2,
+  v: 3,
   enabled: false,
   welcomed: false,
   wallpaper: {
@@ -11,15 +11,15 @@ const DEFAULTS = {
     fps: 30, quality: 1, speed: 1, pauseBattery: true, rotate: 0
   },
   dock: {
-    on: true, position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 6, spacing: 6,
-    icons: 'color', hide: 'smart', labels: true, showApps: true, showRunning: true, showTrash: true, pins: null
+    on: true, layout: 'classic', position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 6, spacing: 6,
+    icons: 'glass', hide: 'smart', labels: true, showApps: true, showRunning: true, showTrash: true, showFolders: true, pins: null
   },
-  bar: { on: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true },
-  glass: { tone: 'dark', tint: 0.3, blur: 0.25, refraction: 0.6, aberration: 0.35, rim: 0.6, radius: 22, shadow: 0.5, accent: '#ff5d8f' },
+  bar: { on: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true },
+  glass: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff' },
   apps: { hidden: [], shown: [] },
   windows: { fit: true, lights: false, genie: true, gap: 10, speed: 1 },
   search: { files: true, web: true, calc: true, commands: true, engine: 'google' },
-  control: { modules: ['wifi', 'bluetooth', 'media', 'dark', 'night', 'taskview', 'project', 'capture', 'record', 'focus', 'display', 'sound'] },
+  control: { modules: ['wifi', 'media', 'bluetooth', 'focus', 'battery', 'airplane', 'dark', 'night', 'capture', 'record', 'project', 'taskview', 'notifications', 'lock', 'wallpaper', 'display', 'sound'] },
   shortcuts: [
     { id: 's1', keys: 'Alt+Space', action: 'spotlight', arg: '' },
     { id: 's2', keys: 'Ctrl+Alt+C', action: 'control', arg: '' },
@@ -52,7 +52,16 @@ function merge(def, v) {
 }
 /** Réglages d'une version précédente : on garde les choix faits, on corrige ce qui a changé de sens. */
 function upgrade(raw) {
-  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 2) return raw;
+  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 3) return raw;
+  const o = raw.v >= 2 ? clone(raw) : toV2(raw), g = isObj(o.glass) ? o.glass : null;
+  // Nouveau verre bleuté : proposé à ceux qui n'avaient pas réglé le leur
+  const old = { tone: 'dark', tint: 0.3, blur: 0.25, refraction: 0.6, aberration: 0.35, rim: 0.6 };
+  if (g && Object.keys(old).every((k) => g[k] === undefined || g[k] === old[k])) { const acc = g.accent; o.glass = { ...DEFAULTS.glass, ...(acc && acc !== '#ff5d8f' ? { accent: acc } : {}) }; }
+  if (isObj(o.dock) && o.dock.icons === 'color') o.dock.icons = 'glass';
+  if (isObj(o.control)) o.control.modules = clone(DEFAULTS.control.modules);
+  o.v = 3; return o;
+}
+function toV2(raw) {
   const o = clone(raw), d = isObj(o.dock) ? o.dock : null, b = isObj(o.bar) ? o.bar : null, w = isObj(o.wallpaper) ? o.wallpaper : null;
   if (d) { d.hide = d.autohide === true ? 'always' : 'smart'; if (d.icons === 'glass') d.icons = 'color'; if (d.gap === 8) d.gap = 6; }
   if (b && b.height === 30) b.height = 28;

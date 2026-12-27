@@ -1,6 +1,6 @@
 [
-  { "id": "soie", "name": "Soie", "note": "Plis lumineux, du violet à l’ambre", "palettes": [
-    ["Crépuscule", ["#2a0f7a", "#c01c9a", "#ff4a6e", "#ff9a4d", "#ffd27a"]], ["Lagune", ["#0a1b5e", "#0f6fc0", "#17c3c9", "#7df0b4", "#e9ffd0"]],
+  { "id": "soie", "name": "Soie", "note": "Plis de verre bleu, ou du violet à l’ambre", "palettes": [
+    ["Océan", ["#061634", "#0c3f96", "#2f86ea", "#86ccff", "#eaf6ff"]], ["Crépuscule", ["#2a0f7a", "#c01c9a", "#ff4a6e", "#ff9a4d", "#ffd27a"]], ["Lagune", ["#0a1b5e", "#0f6fc0", "#17c3c9", "#7df0b4", "#e9ffd0"]],
     ["Braise", ["#2b0610", "#8a0f1e", "#e2381f", "#ff8a2a", "#ffe08a"]], ["Graphite", ["#0d0f16", "#343a4c", "#7a8297", "#b9bfcc", "#f1efe9"]] ] },
   { "id": "nacre", "name": "Nacre", "note": "Reflets irisés de coquillage", "palettes": [
     ["Perle", ["#f4ece4", "#e9b9c9", "#a9c7e8", "#b9e6d2", "#fff6e2"]], ["Abalone", ["#07262c", "#0f7f86", "#6a4fc4", "#e07bb0", "#d9f5df"]], ["Encre", ["#0c0b17", "#2b2357", "#5b4a9c", "#c77fb0", "#f2d8c9"]] ] },

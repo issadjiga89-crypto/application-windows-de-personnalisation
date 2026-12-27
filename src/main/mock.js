@@ -6,7 +6,7 @@ module.exports = (host) => {
   let wins = [['Discord', 'Discord'], ['Spotify', 'Spotify Premium'], ['Google Chrome', 'Nouvel onglet'], ['Visual Studio Code', 'main.js - nacre']]
     .map(([n, t], i) => ({ hwnd: 100 + i, title: t, exe: 'C:\\Apps\\' + n + '.exe', aumid: 'app.' + n.replace(/\W/g, ''), min: i === 1, max: false, rect: { x: 300, y: 120, w: 900, h: 560 } }));
   const st = { volume: { v: 46, mute: false }, brightness: 62, wifi: { available: true, on: true, name: 'Maison', bars: 4 }, bluetooth: { available: true, on: true }, dark: true, night: false, focus: false };
-  let playing = true;
+  let playing = true; const pw = { screenDc: 5, screenAc: 10, sleepDc: 15, sleepAc: 30, mode: 'mid' };
   const fg = () => ({ ...wins[2], app: true, desktop: false, fullscreen: false, rect: { x: 300, y: 120, w: 900, h: 560 } });
   setTimeout(() => { host.emit('windows', wins); host.emit('foreground', fg()); }, 300);
   host.setWins = (l) => { wins = l; host.emit('windows', wins); }; host.getWins = () => wins;
@@ -23,6 +23,12 @@ module.exports = (host) => {
       case 'brightness': st.brightness = a.v; return true;
       case 'radio': st[a.kind].on = a.on; return st[a.kind];
       case 'dark': case 'night': case 'focus': return (st[m] = a.on);
+      case 'net': return { link: st.wifi.on ? { kind: 'wifi', name: 'Maison', bars: 3, internet: true } : { kind: 'none', internet: false }, wifi: { ...st.wifi }, bluetooth: { ...st.bluetooth } };
+      case 'wifiList': return [['Maison', 88, 1, 1, 1], ['Bureau 5G', 71, 1, 0, 1], ['Café du port', 52, 0, 0, 0], ['Livebox-A3F0', 34, 1, 0, 0], ['Entreprise', 20, 1, 0, 0]].map(([ssid, signal, secure, on, known]) => ({ ssid, signal, secure: !!secure, on: !!on && st.wifi.on, known: !!known, easy: ssid !== 'Entreprise' }));
+      case 'wifiConnect': return a.ssid === 'Livebox-A3F0' && !a.key ? 'cle' : 'ok';
+      case 'btList': return [{ name: 'Casque sans fil', on: true }, { name: 'Manette', on: false }, { name: 'Souris MX', on: false }];
+      case 'power': return pw; case 'powerSet': pw[a.k] = a.v; return pw; case 'powerMode': pw.mode = a.mode; return pw;
+      case 'restoreAll': { const n = wins.filter((w) => w.min).length; wins = wins.map((w) => ({ ...w, min: false })); host.emit('windows', wins); return n; }
       case 'media': if (a.cmd === 'toggle') playing = !playing; return { title: 'Face B', artist: 'Piste de démonstration', art: null, playing, pos: 61, dur: 214 };
       case 'outputs': return [{ id: '1', name: 'Haut-parleurs (Realtek)', on: true }, { id: '2', name: 'Casque Bluetooth', on: false }];
       case 'files': return a.q.length > 1 ? [{ name: a.q + ' - notes.docx', path: 'C:\\Users\\Moi\\Documents\\' + a.q + ' - notes.docx', type: '.docx' }] : [];

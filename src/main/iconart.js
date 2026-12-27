@@ -70,14 +70,32 @@ function toMono(m) {
   for (let i = 0; i < m.d.length; i += 4) { const v = s < 45 ? 255 : 255 * (0.42 + 0.58 * Math.pow(clamp((f(i) - lo) / s, 0, 1), 0.8)); o.d[i] = o.d[i + 1] = o.d[i + 2] = v; o.d[i + 3] = m.d[i + 3]; }
   return o;
 }
+/** Windows pose parfois un petit carré plein sur une plaque presque transparente : on ne garde que le carré. */
+function core(m) {
+  const s = bbox(m, 215); if (!s || s.w < m.w * 0.3 || s.h < m.h * 0.3 || (s.w > m.w * 0.93 && s.h > m.h * 0.93)) return m;
+  let out = 0, faint = 0, inn = 0, full = 0;
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) { const a = m.d[at(m, x, y) + 3], i = x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h; if (i) { inn++; if (a > 215) full++; } else { out++; if (a < 150) faint++; } }
+  return full / inn > 0.9 && faint / Math.max(1, out) > 0.95 ? crop(m, s.x, s.y, s.w, s.h) : m;
+}
+/** Relief discret : lumière douce venant du haut, arête claire en haut, ombre en bas. */
+function relief(m) {
+  const o = blank(m.w, m.h), k = Math.max(1, Math.round(m.w / 72)), al = (x, y) => (y < 0 || y >= m.h ? 0 : m.d[at(m, x, y) + 3] / 255);
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    const i = at(m, x, y), a = m.d[i + 3]; if (!a) continue; const v = y / m.h, up = Math.max(0, a / 255 - al(x, y - k)), dn = Math.max(0, a / 255 - al(x, y + k));
+    const li = 0.13 * (1 - smooth(0, 0.55, v)) + 0.42 * up, sh = 0.17 * smooth(0.45, 1, v) + 0.22 * dn;
+    for (let c = 0; c < 3; c++) o.d[i + c] = (m.d[i + c] + (255 - m.d[i + c]) * li) * (1 - sh); o.d[i + 3] = a;
+  }
+  return o;
+}
 const fitIn = (m, S, k) => { const o = blank(S), z = (S * k) / Math.max(m.w, m.h); draw(o, m, (S - m.w * z) / 2, (S - m.h * z) / 2, m.w * z, m.h * z); return o; };
 
+function out(o, g, shape, free) { const tile = finish(o), glyph = toMono(g); return { tile, glyph, art: relief(free || tile), shape }; }
 /**
- * Renvoie { tile, glyph, shape } : une tuile pleine et un dessin détouré.
+ * Renvoie { tile, glyph, art, shape } : une tuile pleine, un dessin monochrome, et le logo en couleur à poser sur du verre.
  * shape : 'plaque' (déjà une tuile), 'zoom' (petit logo sur fond uni), 'rond', 'libre'.
  */
 function compose(src, { plate, name } = {}) {
-  let m = unframe(src); const bb = bbox(m); if (!bb || bb.w < 3 || bb.h < 3) return null; m = crop(m, bb.x, bb.y, bb.w, bb.h);
+  let m = core(unframe(src)); const bb = bbox(m); if (!bb || bb.w < 3 || bb.h < 3) return null; m = crop(m, bb.x, bb.y, bb.w, bb.h);
   const W = m.w, H = m.h, ratio = W / H, square = ratio > 0.93 && ratio < 1.075; let cov = 0; for (let i = 3; i < m.d.length; i += 4) cov += m.d[i]; cov /= 255 * W * H;
   const px = (x, y) => { const i = at(m, clamp(Math.round(x), 0, W - 1), clamp(Math.round(y), 0, H - 1)); return [m.d[i], m.d[i + 1], m.d[i + 2], m.d[i + 3]]; };
 
@@ -92,11 +110,11 @@ function compose(src, { plate, name } = {}) {
       const gb = bbox(cut, 70);
       if (gb && gb.w > 2 && gb.h > 2) {
         const g = crop(cut, gb.x, gb.y, gb.w, gb.h), size = Math.max(gb.w / W, gb.h / H);
-        if (size < 0.5) { const z = (T * 0.58) / Math.max(gb.w, gb.h); draw(o, g, (T - gb.w * z) / 2, (T - gb.h * z) / 2, gb.w * z, gb.h * z); return { tile: finish(o), glyph: toMono(fitIn(g, G, 0.9)), shape: 'zoom' }; }
-        const pad = T * 0.03; draw(o, m, -pad, -pad, T + 2 * pad, T + 2 * pad); return { tile: finish(o), glyph: toMono(fitIn(g, G, 0.94)), shape: 'plaque' };
+        if (size < 0.5) { const z = (T * 0.58) / Math.max(gb.w, gb.h); draw(o, g, (T - gb.w * z) / 2, (T - gb.h * z) / 2, gb.w * z, gb.h * z); return out(o, fitIn(g, G, 0.9), 'zoom'); }
+        const pad = T * 0.03; draw(o, m, -pad, -pad, T + 2 * pad, T + 2 * pad); return out(o, fitIn(g, G, 0.94), 'plaque');
       }
     }
-    const pad = T * 0.045; draw(o, m, -pad, -pad, T + 2 * pad, T + 2 * pad); return { tile: finish(o), glyph: toMono(fitIn(m, G, 0.94)), shape: 'plaque' };
+    const pad = T * 0.045; draw(o, m, -pad, -pad, T + 2 * pad, T + 2 * pad); return out(o, fitIn(m, G, 0.94), 'plaque');
   }
 
   if (square && cov > 0.71 && cov < 0.86) {
@@ -104,7 +122,7 @@ function compose(src, { plate, name } = {}) {
     for (let q = 0; q < 72; q++) { const t = (q / 72) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), p = px(W / 2 + c * W * 0.455, H / 2 + s * H * 0.455); n++; if (p[3] > 200) ring++; if (s < -0.35) up.push(p); else if (s > 0.35) dn.push(p); }
     if (ring / n > 0.94) {
       const a = avg(up), b = avg(dn), spread = (l, c) => l.filter((p) => dist(p, c) < 60).length / l.length;
-      if (spread(up, a) > 0.8 && spread(dn, b) > 0.8) { const o = fillPlate(a, b), z = T * 0.97, p = (T - z) / 2; draw(o, m, p, p, z, z); return { tile: finish(o), glyph: toMono(fitIn(m, G, 0.94)), shape: 'rond' }; }
+      if (spread(up, a) > 0.8 && spread(dn, b) > 0.8) { const o = fillPlate(a, b), z = T * 0.97, p = (T - z) / 2; draw(o, m, p, p, z, z); return out(o, fitIn(m, G, 0.94), 'rond', fitIn(m, T, 0.98)); }
     }
   }
 
@@ -115,6 +133,6 @@ function compose(src, { plate, name } = {}) {
   if (light / Math.max(n, 1) > 0.72) { const p = hexOf(plate); [a, b] = p && lum(...p) < 190 ? [mix(p, [255, 255, 255], 0.16), mix(p, [0, 0, 0], 0.12)] : hue(name); }
   else { a = [255, 255, 255]; b = mix([236, 238, 244], main, 0.13); }
   const o = fillPlate(a, b), z = (T * 0.74) / Math.max(W, H); draw(o, m, (T - W * z) / 2, (T - H * z) / 2, W * z, H * z);
-  return { tile: finish(o), glyph: toMono(fitIn(m, G, 0.94)), shape: 'libre' };
+  return out(o, fitIn(m, G, 0.94), 'libre', fitIn(m, T, 0.98));
 }
 module.exports = { compose, blank, at, T, G };

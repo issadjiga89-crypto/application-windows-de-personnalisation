@@ -114,8 +114,8 @@ static class Sys
     }
 
     // ── Wi-Fi et Bluetooth (API Windows officielles) ──
-    static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op) { var t = op.AsTask(); if (!t.Wait(4000)) throw new TimeoutException(); return t.Result; }
-    static D RadioState(string kind)
+    public static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op) { var t = op.AsTask(); if (!t.Wait(4000)) throw new TimeoutException(); return t.Result; }
+    public static D RadioState(string kind)
     {
         try { return RadioCore(kind); } catch { return new D { ["available"] = false }; }
     }

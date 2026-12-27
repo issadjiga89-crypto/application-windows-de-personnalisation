@@ -28,6 +28,11 @@ static class N
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] public static extern bool IsHungAppWindow(IntPtr h);
+    [DllImport("user32", EntryPoint = "SendMessageTimeoutW", SetLastError = true)] public static extern IntPtr Probe(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+    /// Vrai si la fenêtre traite ses messages. Un refus d'accès (application administrateur) ne veut pas dire qu'elle est bloquée.
+    public static bool Answers(IntPtr h) => !IsHungAppWindow(h) && (Probe(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 400, out _) != IntPtr.Zero || Marshal.GetLastWin32Error() == 5);
+    [DllImport("user32")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
