@@ -3,19 +3,21 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
+  v: 2,
   enabled: false,
   welcomed: false,
   wallpaper: {
     on: true, kind: 'shader', id: 'soie', palette: null, file: '',
-    fps: 30, quality: 0.75, speed: 1, pauseBattery: true, rotate: 0
+    fps: 30, quality: 1, speed: 1, pauseBattery: true, rotate: 0
   },
   dock: {
-    on: true, position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 8, spacing: 6,
-    icons: 'glass', autohide: false, reserve: true, labels: true, showApps: true, showRunning: true, showTrash: true, pins: null
+    on: true, position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 6, spacing: 6,
+    icons: 'color', hide: 'smart', labels: true, showApps: true, showRunning: true, showTrash: true, pins: null
   },
-  bar: { on: true, height: 30, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true },
+  bar: { on: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true },
   glass: { tone: 'dark', tint: 0.3, blur: 0.25, refraction: 0.6, aberration: 0.35, rim: 0.6, radius: 22, shadow: 0.5, accent: '#ff5d8f' },
-  windows: { lights: false, genie: true, gap: 10, speed: 1 },
+  apps: { hidden: [], shown: [] },
+  windows: { fit: true, lights: false, genie: true, gap: 10, speed: 1 },
   search: { files: true, web: true, calc: true, commands: true, engine: 'google' },
   control: { modules: ['wifi', 'bluetooth', 'media', 'dark', 'night', 'taskview', 'project', 'capture', 'record', 'focus', 'display', 'sound'] },
   shortcuts: [
@@ -48,6 +50,15 @@ function merge(def, v) {
   }
   return out;
 }
+/** Réglages d'une version précédente : on garde les choix faits, on corrige ce qui a changé de sens. */
+function upgrade(raw) {
+  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 2) return raw;
+  const o = clone(raw), d = isObj(o.dock) ? o.dock : null, b = isObj(o.bar) ? o.bar : null, w = isObj(o.wallpaper) ? o.wallpaper : null;
+  if (d) { d.hide = d.autohide === true ? 'always' : 'smart'; if (d.icons === 'glass') d.icons = 'color'; if (d.gap === 8) d.gap = 6; }
+  if (b && b.height === 30) b.height = 28;
+  if (w && w.quality === 0.75) w.quality = 1;
+  o.v = 2; return o;
+}
 /** Applique une modification partielle : les objets fusionnent, les listes sont remplacées. */
 function patch(cur, p) {
   const out = { ...cur };
@@ -64,10 +75,10 @@ class Config {
     let raw = {};
     try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (e) { if (e.code !== 'ENOENT') { try { fs.copyFileSync(file, file + '.abime'); } catch { /* rien */ } } }
-    this.data = merge(DEFAULTS, raw);
+    this.data = merge(DEFAULTS, upgrade(raw));
   }
   set(p) { this.data = merge(DEFAULTS, patch(this.data, p)); this.saveSoon(); return this.data; }
-  replace(d) { this.data = merge(DEFAULTS, d); this.saveSoon(); return this.data; }
+  replace(d) { this.data = merge(DEFAULTS, upgrade(d)); this.saveSoon(); return this.data; }
   saveSoon() { clearTimeout(this.t); this.t = setTimeout(() => this.save(), 250); }
   save() {
     clearTimeout(this.t);
@@ -77,4 +88,4 @@ class Config {
     fs.renameSync(tmp, this.file);
   }
 }
-module.exports = { Config, DEFAULTS, merge, patch, clone };
+module.exports = { Config, DEFAULTS, merge, patch, clone, upgrade };

@@ -4,11 +4,12 @@ module.exports = (host) => {
   const names = ['Explorateur de fichiers', 'Discord', 'Spotify', 'Google Chrome', 'Steam', 'Visual Studio Code', 'OBS Studio', 'Bloc-notes', 'Calculatrice', 'Paint', 'Photos', 'Paramètres', 'Word', 'Excel', 'PowerPoint', 'Outlook', 'WhatsApp', 'VLC', 'Blender', 'Figma', 'Terminal', 'Firefox', 'Microsoft Edge', 'Horloge', 'Météo', 'Caméra'];
   const apps = names.map((n) => ({ name: n, id: n === 'Explorateur de fichiers' ? 'Microsoft.Windows.Explorer' : 'app.' + n.replace(/\W/g, ''), target: 'C:\\Apps\\' + n + '.exe' }));
   let wins = [['Discord', 'Discord'], ['Spotify', 'Spotify Premium'], ['Google Chrome', 'Nouvel onglet'], ['Visual Studio Code', 'main.js - nacre']]
-    .map(([n, t], i) => ({ hwnd: 100 + i, title: t, exe: 'C:\\Apps\\' + n + '.exe', aumid: 'app.' + n.replace(/\W/g, ''), min: i === 1, max: false }));
+    .map(([n, t], i) => ({ hwnd: 100 + i, title: t, exe: 'C:\\Apps\\' + n + '.exe', aumid: 'app.' + n.replace(/\W/g, ''), min: i === 1, max: false, rect: { x: 300, y: 120, w: 900, h: 560 } }));
   const st = { volume: { v: 46, mute: false }, brightness: 62, wifi: { available: true, on: true, name: 'Maison', bars: 4 }, bluetooth: { available: true, on: true }, dark: true, night: false, focus: false };
   let playing = true;
   const fg = () => ({ ...wins[2], app: true, desktop: false, fullscreen: false, rect: { x: 300, y: 120, w: 900, h: 560 } });
   setTimeout(() => { host.emit('windows', wins); host.emit('foreground', fg()); }, 300);
+  host.setWins = (l) => { wins = l; host.emit('windows', wins); }; host.getWins = () => wins;
   const log = (host.calls = []);
   return (m, a) => {
     log.push({ m, a });
@@ -30,10 +31,10 @@ module.exports = (host) => {
       case 'close': wins = wins.filter((w) => w.hwnd !== a.hwnd); host.emit('windows', wins); return true;
       case 'icon': case 'capwin': {
         const d = process.env.NACRE_FIXTURES, fs = require('fs'); if (!d) return null;
-        if (m === 'icon') { const l = fs.readdirSync(d).filter((f) => /^i\d/.test(f)).sort(); let h = 0; for (const c of a.path) h = (h * 31 + c.charCodeAt(0)) >>> 0; return fs.readFileSync(d + '/' + l[h % l.length]).toString('base64'); }
+        if (m === 'icon') { const l = fs.readdirSync(d).filter((f) => /^i\d/.test(f)).sort(); let h = 0; for (const c of a.path) h = (h * 31 + c.charCodeAt(0)) >>> 0; return { img: fs.readFileSync(d + '/' + l[h % l.length]).toString('base64') }; }
         return { rect: { x: 300, y: 120, width: 900, height: 560 }, img: 'data:image/png;base64,' + fs.readFileSync(d + '/win.png').toString('base64') };
       }
-      case 'capture': return null;
+      case 'capture': { const d = process.env.NACRE_FIXTURES; return d ? 'data:image/png;base64,' + require('fs').readFileSync(d + '/win.png').toString('base64') : null; }
       default: return true;
     }
   };

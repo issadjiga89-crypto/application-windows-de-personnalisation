@@ -17,7 +17,7 @@ static class Desktop
     public static void Start()
     {
         guard = new Timer { Interval = 700 };
-        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); };
+        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); if (iconsTop > 0) PlaceIcons(); };
         msg = new MsgWindow();
     }
 
@@ -37,6 +37,24 @@ static class Desktop
             base.WndProc(ref m);
         }
     }
+
+    // ── Icônes du bureau : décalées sous la barre de menus, sans toucher à la place laissée aux fenêtres ──
+    static int iconsTop;
+    static IntPtr IconList()
+    {
+        var pm = N.FindWindow("Progman", null);
+        var dv = pm == IntPtr.Zero ? IntPtr.Zero : N.FindWindowEx(pm, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (dv == IntPtr.Zero) { var ww = IntPtr.Zero; while (dv == IntPtr.Zero && (ww = N.FindWindowEx(IntPtr.Zero, ww, "WorkerW", null)) != IntPtr.Zero) dv = N.FindWindowEx(ww, IntPtr.Zero, "SHELLDLL_DefView", null); }
+        return dv == IntPtr.Zero ? IntPtr.Zero : N.FindWindowEx(dv, IntPtr.Zero, "SysListView32", null);
+    }
+    static void PlaceIcons()
+    {
+        var l = IconList(); if (l == IntPtr.Zero) return;
+        N.GetWindowRect(l, out var r); var v = SystemInformation.VirtualScreen;
+        if (r.T == v.Top + iconsTop && r.B == v.Bottom) return;
+        N.SetWindowPos(l, IntPtr.Zero, 0, iconsTop, v.Width, v.Height - iconsTop, 0x4014);
+    }
+    public static bool IconsTop(int top) { if (top == iconsTop && top == 0) return true; iconsTop = Math.Max(0, Math.Min(200, top)); PlaceIcons(); if (iconsTop > 0) guard.Start(); return true; }
 
     static List<IntPtr> Trays()
     {
@@ -65,7 +83,7 @@ static class Desktop
         }
         else
         {
-            hidden = false; guard.Stop();
+            hidden = false; if (iconsTop == 0) guard.Stop();
             foreach (var h in Trays()) N.ShowWindow(h, 5);
             if (original >= 0) SetState(original);
             try { File.Delete(StateFile); } catch { }
@@ -76,6 +94,7 @@ static class Desktop
     {
         // La barre d'abord ; chaque étape est isolée pour qu'un échec n'empêche pas les suivantes.
         try { if (hidden) Taskbar(false); } catch { }
+        try { if (iconsTop > 0) IconsTop(0); } catch { }
         foreach (var b in new List<AppBar>(bars.Values)) try { b.Remove(); } catch { }
         bars.Clear();
         try { RefreshDesktop(); } catch { }
@@ -86,6 +105,7 @@ static class Desktop
         int.TryParse(File.ReadAllText(StateFile), out var s);
         foreach (var h in Trays()) N.ShowWindow(h, 5);
         SetState(s); try { File.Delete(StateFile); } catch { }
+        try { PlaceIcons(); } catch { }
         RefreshDesktop();
     }
 

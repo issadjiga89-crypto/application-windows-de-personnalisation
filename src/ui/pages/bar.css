@@ -1,7 +1,7 @@
-#bar { position: absolute; inset: 0 0 auto; height: var(--h, 30px); display: flex; justify-content: space-between; align-items: center; padding: 0 10px; font-size: 13px; text-shadow: 0 0 8px rgba(0,0,0,.35); }
+#bar { position: absolute; inset: 0 0 auto; height: var(--h, 30px); display: flex; justify-content: space-between; align-items: center; padding: 0 8px; font-size: 13px; background: rgba(0,0,0,.012); transition: transform .34s var(--out); text-shadow: 0 0 8px rgba(0,0,0,.35); }
 :root.light #bar { text-shadow: 0 0 8px rgba(255,255,255,.5); }
 #left, #right { display: flex; align-items: center; height: 100%; gap: 1px; min-width: 0; }
-button { height: calc(100% - 6px); padding: 0 9px; border-radius: 7px; display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: background .12s; }
+button { height: calc(100% - 4px); padding: 0 9px; border-radius: 7px; display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: background .12s; }
 button:hover { background: var(--fill); } button.on { background: var(--fill2); }
 #name { font-weight: 750; max-width: 220px; } #name span { overflow: hidden; text-overflow: ellipsis; }
 #right button { padding: 0 7px; } #clock { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -10,3 +10,7 @@ button:hover { background: var(--fill); } button.on { background: var(--fill2); 
 .bat i { display: block; height: 100%; border-radius: 1.6px; background: currentColor; } .bat.low i { background: #ff5a52; } .bat.plug i { background: #5fe08b; }
 #bar.sombre { --ink: #17131f; --ink2: rgba(23,19,31,.74); --fill: rgba(23,19,31,.1); --fill2: rgba(23,19,31,.16); color: var(--ink); text-shadow: 0 0 7px rgba(255,255,255,.55); }
 #bar.claire { --ink: #fff; --ink2: rgba(255,255,255,.72); --fill: rgba(255,255,255,.13); --fill2: rgba(255,255,255,.2); color: var(--ink); text-shadow: 0 0 8px rgba(0,0,0,.4); }
+.away #bar { transform: translateY(-104%); } .away #gl { opacity: 0; transition: opacity .2s .12s; } #gl { transition: opacity .12s; }
+#bar.pose { text-shadow: none; }
+/* Voile très léger : le texte reste lisible quand une zone vive du fond passe derrière */
+#bar.claire:not(.pose)::before, #bar.sombre:not(.pose)::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgba(0,0,0,.42), rgba(0,0,0,.2)); } #bar.sombre:not(.pose)::before { background: linear-gradient(rgba(255,255,255,.4), rgba(255,255,255,.18)); }

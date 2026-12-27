@@ -9,6 +9,8 @@ const { Config, DEFAULTS, clone } = require('./config');
 const { Native } = require('./native');
 const { ACTIONS, ZONES, WINDOWS_PAGES } = require('./actions');
 const { score, calc, ENGINES, isUrl } = require('./search');
+const filter = require('./filter');
+const { compose } = require('./iconart');
 const WALLS = require('../ui/lib/walls.json');
 
 const WIN = process.platform === 'win32';
@@ -20,7 +22,8 @@ let cfg, native, tray, quitting = false;
 const W = {};            // barre, dock, overlay, hud, fx, lights, settings
 let walls = [];          // une fenêtre de fond par écran
 let apps = [], wins = [], fg = null, trash = { count: 0 };
-let status = {}, batterySaver = false, dockRects = {}, dockShown = true, peek = false;
+let status = {}, batterySaver = false, dockRects = {}, peek = false;
+const shown = { bar: true, dock: true }, cover = { bar: false, dock: false };
 const shots = new Map(); // dernières images des fenêtres réduites
 const clock = { base: 40, at: Date.now(), speed: 1 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,11 +53,14 @@ function taskbarInset() {
   const total = d.bounds.y + d.bounds.height - (d.workArea.y + d.workArea.height);
   return Math.max(0, total - (c().dock.position === 'bottom' ? res : 0));
 }
-const dockReserve = () => (dockOn() && c().dock.reserve && !c().dock.autohide ? dockThick() + c().dock.gap * 2 : 0);
+// Seul un dock ou une barre toujours visible prend de la place : sinon les fenêtres disposent de tout l'écran.
+const dockReserve = () => (dockOn() && c().dock.hide === 'never' ? dockThick() + c().dock.gap * 2 : 0);
+const barReserve = () => (barOn() && c().bar.hide === 'never' ? c().bar.height : 0);
+const barTop = () => (barOn() && c().bar.hide !== 'always' ? c().bar.height : 0);
 
 function dockBounds() {
   const b = disp().bounds, k = c().dock, extra = Math.ceil(k.size * 1.1) + 60, t = dockThick() + k.gap + extra, inset = taskbarInset();
-  const top = barOn() ? c().bar.height : 0;
+  const top = barTop();
   if (k.position === 'left') return { x: b.x, y: b.y + top, width: t + 140, height: b.height - top - inset };
   if (k.position === 'right') return { x: b.x + b.width - t - 140, y: b.y + top, width: t + 140, height: b.height - top - inset };
   return { x: b.x, y: b.y + b.height - t - inset, width: b.width, height: t };
@@ -94,20 +100,31 @@ function scene(w) {
   const b = alive(w) ? w.getBounds() : d.bounds;
   return {
     config: c(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
-    eco: batterySaver && c().wallpaper.pauseBattery, hidden: !!(fg && fg.fullscreen), covered: !!(fg && fg.max),
+    eco: batterySaver && c().wallpaper.pauseBattery, hidden: !!(fg && fg.fullscreen), covered: !!(fg && fg.max && !fg.desktop),
     fileUrl: c().wallpaper.file ? pathToFileURL(c().wallpaper.file).href : '', dark: nativeTheme.shouldUseDarkColors
   };
 }
 const pushScene = () => all().forEach((w) => send(w, 'scene', scene(w)));
 
+/**
+ * Place une fenêtre et s'assure qu'elle y reste : quand la zone de travail change, Windows
+ * repousse les fenêtres à l'intérieur, y compris la barre et le dock.
+ */
+const same = (a, b) => ['x', 'y', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) <= 1);
+function place(w, r) {
+  if (!alive(w)) return; w.nacreRect = r = round(r);
+  for (let i = 0; i < 3; i++) { w.setBounds(r); if (same(w.getBounds(), r)) break; }
+}
+function holdPlaces() { for (const w of [W.bar, W.dock, W.overlay, W.hud, W.fx]) if (alive(w) && w.nacreRect && !same(w.getBounds(), w.nacreRect)) { place(w, w.nacreRect); send(w, 'scene', scene(w)); } }
+
 function layout() {
   const b = disp().bounds, cf = c();
-  if (alive(W.bar)) W.bar.setBounds({ x: b.x, y: b.y, width: b.width, height: cf.bar.height + 8 });
-  if (alive(W.dock)) W.dock.setBounds(round(dockBounds()));
-  if (alive(W.overlay)) W.overlay.setBounds(b);
-  if (alive(W.fx)) W.fx.setBounds(b);
-  if (alive(W.hud)) W.hud.setBounds({ x: b.x + Math.round(b.width / 2) - 170, y: b.y + (barOn() ? cf.bar.height : 0) + 10, width: 340, height: 90 });
-  pushScene();
+  place(W.bar, { x: b.x, y: b.y, width: b.width, height: cf.bar.height });
+  place(W.dock, dockBounds());
+  place(W.overlay, b);
+  place(W.fx, b);
+  place(W.hud, { x: b.x + Math.round(b.width / 2) - 170, y: b.y + (barOn() ? cf.bar.height : 0) + 10, width: 340, height: 90 });
+  pushScene(); updateCover();
 }
 
 function showInactive(w) { if (alive(w) && !w.isVisible()) w.showInactive(); }
@@ -118,17 +135,17 @@ async function apply() {
   if (!on) {
     for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights']) destroy(n);
     walls.forEach((w) => alive(w) && w.destroy()); walls = [];
-    await native.try('reserve', { top: 0, bottom: 0 }); await native.try('taskbar', { hide: false }); await native.try('winTap', { on: false });
+    await native.try('reserve', { top: 0, bottom: 0 }); await native.try('iconsTop', { top: 0 }); await native.try('taskbar', { hide: false }); await native.try('winTap', { on: false });
     await native.try('refreshDesktop');
     broadcast('scene', scene(W.settings));
     return;
   }
-  if (cf.bar.on && !alive(W.bar)) { W.bar = make('bar', 'bar.html', { focusable: false }); top(W.bar); W.bar.once('ready-to-show', () => showInactive(W.bar)); }
+  if (cf.bar.on && !alive(W.bar)) { W.bar = make('bar', 'bar.html', { focusable: false }); top(W.bar); W.bar.once('ready-to-show', () => showInactive(W.bar)); shown.bar = true; }
   if (!cf.bar.on) destroy('bar');
   if (cf.dock.on && !alive(W.dock)) {
     W.dock = make('dock', 'dock.html', { focusable: false }); top(W.dock);
     W.dock.setIgnoreMouseEvents(true, { forward: true });
-    W.dock.once('ready-to-show', () => showInactive(W.dock)); dockShown = true;
+    W.dock.once('ready-to-show', () => showInactive(W.dock)); shown.dock = true;
   }
   if (!cf.dock.on) destroy('dock');
   if (!alive(W.overlay)) {
@@ -143,7 +160,9 @@ async function apply() {
   layout(); ignoreOwn();
   const sf = disp().scaleFactor, res = Math.round(dockReserve() * sf), pos = cf.dock.position;
   await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek });
-  await native.try('reserve', { top: cf.bar.on ? Math.round(cf.bar.height * sf) : 0, bottom: pos === 'bottom' ? res : 0, left: pos === 'left' ? res : 0, right: pos === 'right' ? res : 0 });
+  await native.try('reserve', { top: Math.round(barReserve() * sf), bottom: pos === 'bottom' ? res : 0, left: pos === 'left' ? res : 0, right: pos === 'right' ? res : 0 });
+  await native.try('iconsTop', { top: cf.bar.on && cf.bar.hide === 'smart' ? Math.round(cf.bar.height * sf) : 0 });
+  layout(); setTimeout(holdPlaces, 400);
   await native.try('winTap', { on: cf.general.winTap !== 'none' });
   await syncWalls();
   pushDock(); placeLights();
@@ -183,23 +202,34 @@ async function stillWallpaper(w) {
 }
 
 // ───────────────────────── Applications et dock ─────────────────────────
-const iconDir = () => path.join(app.getPath('userData'), 'icones');
+const iconDir = () => path.join(app.getPath('userData'), 'icones-2');
 const iconMem = new Map();
-async function icon(ref) {
-  if (!ref) return null;
+const unpack = (img) => { const { width: w, height: h } = img.getSize(), b = img.toBitmap(), d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < d.length; i += 4) { const a = b[i + 3]; if (!a) continue; const k = 255 / a; d[i] = b[i + 2] * k; d[i + 1] = b[i + 1] * k; d[i + 2] = b[i] * k; d[i + 3] = a; } return { w, h, d }; };
+const pack = (m) => { const b = Buffer.alloc(m.w * m.h * 4); for (let i = 0; i < b.length; i += 4) { const a = m.d[i + 3], k = a / 255; b[i] = m.d[i + 2] * k; b[i + 1] = m.d[i + 1] * k; b[i + 2] = m.d[i] * k; b[i + 3] = a; } return nativeImage.createFromBitmap(b, { width: m.w, height: m.h }).toPNG(); };
+let artQueue = Promise.resolve();
+/** Tuile et dessin d'une application : { t, g } (adresses de fichiers), fabriqués une fois puis conservés. */
+function icon(ref, name) {
+  if (!ref) return Promise.resolve(null);
   if (iconMem.has(ref)) return iconMem.get(ref);
-  const f = path.join(iconDir(), crypto.createHash('sha1').update(ref).digest('hex') + '.png');
+  const f = path.join(iconDir(), crypto.createHash('sha1').update(ref).digest('hex')), url = () => ({ t: pathToFileURL(f + '-t.png').href, g: pathToFileURL(f + '-g.png').href });
   const p = (async () => {
-    if (!fs.existsSync(f)) {
-      const b64 = await native.try('icon', { path: ref, size: 128 }); if (!b64) return null;
-      fs.mkdirSync(iconDir(), { recursive: true }); fs.writeFileSync(f, Buffer.from(b64, 'base64'));
+    if (!fs.existsSync(f + '-g.png')) {
+      const r = await native.try('icon', { path: ref, size: 256 }); if (!r || !r.img) return null;
+      // Une icône à la fois, pour ne jamais figer l'interface
+      const made = (artQueue = artQueue.then(async () => {
+        await sleep(0); const src = nativeImage.createFromBuffer(Buffer.from(r.img, 'base64')); if (src.isEmpty()) return null;
+        const a = compose(unpack(src), { plate: r.plate, name }); if (!a) return null;
+        fs.mkdirSync(iconDir(), { recursive: true }); fs.writeFileSync(f + '-t.png', pack(a.tile)); fs.writeFileSync(f + '-g.png', pack(a.glyph)); return true;
+      }).catch((e) => { log('icône', ref, e.message); return null; }));
+      if (!(await made)) return null;
     }
-    return pathToFileURL(f).href;
+    const u = url(); iconReady.set(ref, u); return u;
   })();
   iconMem.set(ref, p);
   p.then((r) => { if (!r) setTimeout(() => iconMem.delete(ref), 60000); });
   return p;
 }
+const iconReady = new Map();
 const base = (p) => (p || '').split(/[\\/]/).pop().replace(/\.exe$/i, '');
 const EXPLORER = 'Microsoft.Windows.Explorer';
 const isExplorer = (a) => a.id === EXPLORER || /\\explorer\.exe$/i.test(a.target || '');
@@ -208,17 +238,26 @@ const appRef = (a) => (a.exe && !a.id ? a.exe : 'shell:AppsFolder\\' + a.id);
 async function loadApps() {
   const l = await native.try('apps', {}, 60000, []);
   if (!l || !l.length) return;
-  const junk = /désinstall|uninstall|readme|lisez-moi|release notes|website|site web|\bhelp\b|documentation/i;
   const seen = new Set();
-  apps = l.filter((a) => a.name && a.id && !junk.test(a.name) && !/^https?:/i.test(a.id) && !/\.(url|chm|txt|html?|pdf)$/i.test(a.target || a.id) && !seen.has(a.name + a.id) && seen.add(a.name + a.id))
-    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  apps = l.filter((a) => !filter.isJunk(a) && !seen.has(a.name + a.id) && seen.add(a.name + a.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   if (!c().dock.pins) {
     const want = [/^(explorateur de fichiers|file explorer)$/i, /^(google chrome|firefox|microsoft edge|brave|opera)/i, /^discord/i, /^spotify/i, /^steam$/i, /^visual studio code/i, /^obs studio/i, /^whatsapp/i, /^(photos)$/i, /^(word)$/i, /^(calculatrice|calculator)$/i];
     const pins = []; for (const r of want) { const a = apps.find((x) => r.test(x.name) || (r === want[0] && isExplorer(x))); if (a && pins.length < 9) pins.push({ id: a.id, name: a.name, target: a.target }); }
     cfg.set({ dock: { pins } }); broadcast('config', c());
   }
-  broadcast('apps', apps.length); pushDock();
+  broadcast('apps', apps.length); pushDock(); warmIcons();
 }
+const isHidden = (a) => filter.isHidden(a, c().apps);
+const visibleApps = () => apps.filter((a) => !isHidden(a));
+/** Prépare les icônes à l'avance : le panneau des applications s'ouvre alors sans attendre. */
+let warming = false;
+async function warmIcons() {
+  if (warming) return; warming = true; let n = 0;
+  try { for (const a of [...visibleApps(), ...apps.filter(isHidden)]) { if (quitting) return; if (isExplorer(a) || iconReady.has(appRef(a))) continue; await icon(appRef(a), a.name); if (++n % 10 === 0) broadcast('apps', apps.length); } }
+  finally { warming = false; } if (n) broadcast('apps', apps.length);
+}
+const appView = (a) => { const i = iconReady.get(appRef(a)); return { id: a.id, name: a.name, glyph: isExplorer(a) ? 'folder' : null, icon: !isExplorer(a) && i ? i.t : null }; };
+const pic = async (a) => { const x = isExplorer(a) ? null : await icon(appRef(a), a.name); return { icon: x && x.t, line: x && x.g, glyph: isExplorer(a) ? 'folder' : null }; };
 const appById = (id) => apps.find((a) => a.id === id);
 function matches(a, w) {
   if (a.id && w.aumid && a.id.toLowerCase() === w.aumid.toLowerCase()) return true;
@@ -231,7 +270,7 @@ async function dockModel() {
   for (const p of k.pins || []) {
     const a = { ...p, ...(appById(p.id) || {}) };
     const ws = wins.filter((w) => !used.has(w.hwnd) && matches(a, w)); ws.forEach((w) => used.add(w.hwnd));
-    items.push({ key: p.id || p.exe, name: a.name, id: a.id, exe: a.exe, target: a.target, pinned: true, windows: ws, glyph: isExplorer(a) ? 'folder' : null, icon: isExplorer(a) ? null : await icon(appRef(a)) });
+    items.push({ key: p.id || p.exe, name: a.name, id: a.id, exe: a.exe, target: a.target, pinned: true, windows: ws, ...(await pic(a)) });
   }
   if (k.showRunning) {
     const g = new Map();
@@ -241,7 +280,7 @@ async function dockModel() {
       if (!g.has(key)) g.set(key, { key, name: a ? a.name : base(w.exe) || w.title, id: a && a.id, exe: a ? undefined : w.exe, target: a ? a.target : w.exe, pinned: false, windows: [], a });
       g.get(key).windows.push(w);
     }
-    for (const it of g.values()) { it.glyph = isExplorer(it) ? 'folder' : null; it.icon = it.glyph ? null : await icon(it.a ? appRef(it.a) : it.exe); delete it.a; items.push(it); }
+    for (const it of g.values()) { Object.assign(it, await pic(it.a || { name: it.name, exe: it.exe, target: it.exe })); delete it.a; items.push(it); }
   }
   const act = fg && fg.app ? fg.hwnd : 0;
   return { items: items.map((i) => ({ ...i, running: i.windows.length > 0, active: i.windows.some((w) => w.hwnd === act) })), trash };
@@ -250,7 +289,7 @@ let dockBusy = false, dockAgain = false, lastModel = '', model = { items: [] };
 async function pushDock(force) {
   if (dockBusy) { dockAgain = true; return; }
   dockBusy = true;
-  try { model = await dockModel(); const s = JSON.stringify(model); if (force || s !== lastModel) { lastModel = s; send(W.dock, 'dock', model); } }
+  try { model = await dockModel(); const s = JSON.stringify(model); if (force || s !== lastModel) { lastModel = s; send(W.dock, 'dock', model); send(W.bar, 'dock', model); } }
   finally { dockBusy = false; if (dockAgain) { dockAgain = false; pushDock(); } }
 }
 function launch(a) {
@@ -272,19 +311,25 @@ async function clickItem(key, modifiers) {
   }
   activate(ws.find((w) => !w.min) || ws[0]);
 }
+/** Agit sur la fenêtre d'une application, et explique pourquoi si Windows l'interdit. */
+async function onTarget(m, a) {
+  try { return await native.call(m, a); }
+  catch (e) { if (/admin/.test(e.message)) hud({ icon: 'lock', text: 'Application protégée', sub: 'Lancée en administrateur, Windows interdit de la piloter.' }); else log(m, e.message); return null; }
+}
 const activate = (w) => (w.min ? restore(w.hwnd) : native.try('activate', { hwnd: w.hwnd }));
 
 // ── Animation « génie » ──
 let fxBusy = false;
 function dockTarget(h) {
   const it = model.items.find((i) => i.windows.some((w) => w.hwnd === h)), r = it && dockRects[it.key], b = disp().bounds;
-  if (r && alive(W.dock) && dockShown) { const d = W.dock.getBounds(); return { x: d.x - b.x + r.x, y: d.y - b.y + r.y, w: r.w, h: r.h }; }
+  if (r && alive(W.dock) && shown.dock) { const d = W.dock.getBounds(); return { x: d.x - b.x + r.x, y: d.y - b.y + r.y, w: r.w, h: r.h }; }
   return { x: b.width / 2 - 20, y: b.height - 10, w: 40, h: 10 };
 }
 const fxWait = {};
 const fxOnce = (ev, ms) => new Promise((r) => { const t = setTimeout(() => { delete fxWait[ev]; r(false); }, ms); fxWait[ev] = () => { clearTimeout(t); delete fxWait[ev]; r(true); }; });
 const canFx = () => c().enabled && c().windows.genie && alive(W.fx) && !fxBusy;
 async function minimize(h) {
+  if (!native.mock && !(await onTarget('allowed', { hwnd: h }))) return;
   if (!canFx()) return native.try('minimize', { hwnd: h });
   fxBusy = true;
   try {
@@ -321,27 +366,68 @@ function placeLights() {
   W.lights.showInactive(); W.lights.moveTop();
 }
 
-// ── Affichage automatique du dock, plein écran ──
-let pollT;
+// ── Masquage intelligent : la barre et le dock décident chacun de leur côté ──
+const VIEW_BAR = ['menu', 'control', 'calendar', 'sound', 'network', 'battery'];
+const hits = (a, b, m = 6) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > m && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > m;
+/** Zone réellement occupée par le dock, d'après ce que la page a dessiné. */
+function dockZone() {
+  const b = disp().bounds, k = c().dock, t = dockThick() + k.gap, r = dockRects['@dock'], o = dockBounds();
+  if (k.position === 'left') return { x: b.x, y: r ? o.y + r.y : b.y, width: t, height: r ? r.h : b.height };
+  if (k.position === 'right') return { x: b.x + b.width - t, y: r ? o.y + r.y : b.y, width: t, height: r ? r.h : b.height };
+  return { x: r ? o.x + r.x : b.x, y: b.y + b.height - t - taskbarInset(), width: r ? r.w : b.width, height: t };
+}
+function updateCover() {
+  if (!cfg || !c().enabled) return;
+  const b = disp().bounds, bar = { x: b.x, y: b.y, width: b.width, height: c().bar.height }, dock = dockZone(), was = cover.bar + ' ' + cover.dock;
+  const l = wins.filter((w) => !w.min).map((w) => (fg && fg.hwnd === w.hwnd && fg.rect ? fg.rect : w.rect)).filter(Boolean).map((r) => toDip(r));
+  cover.bar = l.some((r) => hits(r, bar, 3)); cover.dock = l.some((r) => hits(r, dock));
+  if (was !== cover.bar + ' ' + cover.dock) pollPointer();
+}
+const token = { bar: 0, dock: 0 };
+async function setShown(n, v) {
+  if (shown[n] === v) return; shown[n] = v; const w = W[n], k = ++token[n]; if (!alive(w)) return;
+  let shot = null; const over = v && cover[n] && overlay !== 'launchpad';
+  // Posé sur une fenêtre, le verre doit montrer cette fenêtre et non le fond d'écran
+  if (over) { const p = toPx(w.nacreRect || w.getBounds()); shot = await native.try('capture', { x: p.x, y: p.y, w: p.width, h: p.height, div: 1 }, 220); if (token[n] !== k || !alive(w)) return; }
+  if (v) { showInactive(w); if (overlay) w.moveTop(); }
+  if (n === 'bar') w.setIgnoreMouseEvents(!v, { forward: true });
+  send(w, 'shown', { v, over, shot });
+}
+let pollT, holdAt = 0; const dwell = { bar: 0, dock: 0 };
+function wanted(n, p, b, full) {
+  const k = c()[n], mode = k.hide, on = shown[n];
+  if (full) return false;
+  if (mode === 'never' || overlay === 'launchpad') return true;
+  if (on && overlay && (n === 'bar' ? VIEW_BAR : ['menu']).includes(overlay)) return true;
+  if (mode === 'smart' && !cover[n]) return true;
+  if (!(p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height)) return (dwell[n] = 0, false);
+  const pos = n === 'bar' ? 'top' : k.position, d = { top: p.y - b.y, left: p.x - b.x, right: b.x + b.width - 1 - p.x, bottom: b.y + b.height - 1 - p.y }[pos];
+  if (on) return d <= (n === 'bar' ? k.height + 10 : dockThick() + k.gap * 2 + 14);
+  // Il faut insister un instant sur le bord. En haut à droite, on laisse la place aux boutons des fenêtres.
+  if (d > 1 || (n === 'bar' && cover.bar && p.x > b.x + b.width - 170)) return (dwell[n] = 0, false);
+  if (!dwell[n]) dwell[n] = Date.now(); return Date.now() - dwell[n] >= (n === 'bar' ? 170 : 90);
+}
 function pollPointer() {
-  clearTimeout(pollT); if (quitting) return;
-  const k = c().dock; let next = 250;
-  if (dockOn() && alive(W.dock)) {
-    const full = fg && fg.fullscreen; let want = !full;
-    if (k.autohide && !full) {
-      next = 60;
-      const p = screen.getCursorScreenPoint(), b = disp().bounds, reach = dockShown ? dockThick() + k.gap * 2 + 12 : 2;
-      const d = k.position === 'left' ? p.x - b.x : k.position === 'right' ? b.x + b.width - 1 - p.x : b.y + b.height - 1 - p.y;
-      const over = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
-      want = (over && d <= reach) || !!(fg && fg.desktop);
-    }
-    if (want !== dockShown) { dockShown = want; send(W.dock, 'shown', want); }
+  clearTimeout(pollT); if (quitting) return; let next = 250;
+  if (c().enabled && (alive(W.bar) || alive(W.dock))) {
+    const full = !!(fg && fg.fullscreen), p = screen.getCursorScreenPoint(), b = disp().bounds;
+    for (const n of ['bar', 'dock']) if (c()[n].on && alive(W[n])) { const v = wanted(n, p, b, full); if (v !== shown[n]) { if (!v) dwell[n] = 0; setShown(n, v); } if (c()[n].hide === 'always' || cover[n]) next = 50; }
+    if (full) next = 250;
+    if (Date.now() - holdAt > 1000) { holdAt = Date.now(); holdPlaces(); }
   }
   pollT = setTimeout(pollPointer, next);
+}
+// ── Fenêtres nouvellement ouvertes : ramenées dans l'écran si elles en débordent ──
+let known = null;
+function fitNew() {
+  const now = new Set(wins.map((w) => w.hwnd));
+  if (known && c().enabled && c().windows.fit) for (const w of wins) if (!known.has(w.hwnd) && !w.min && !w.max) setTimeout(() => native.try('fit', { hwnd: w.hwnd, top: Math.round(barTop() * disp().scaleFactor), gap: Math.round(c().windows.gap * disp().scaleFactor) }), 350);
+  known = now;
 }
 
 // ───────────────────────── Overlay : recherche, contrôle, applications, menus ─────────────────────────
 let overlay = null, overlayAt = 0;
+const LIVE = ['control', 'sound', 'network'];
 async function openOverlay(view, data = {}) {
   if (!alive(W.overlay)) return;
   if (overlay === view && !data.force) return closeOverlay(true);
@@ -349,16 +435,16 @@ async function openOverlay(view, data = {}) {
   const b = disp().bounds, was = overlay; overlay = view;
   let shot = null;
   // Le verre réfracte ce qui se trouve réellement derrière ; sur le bureau nu, on garde le fond vivant.
-  if (!was && fg && !fg.desktop && wins.some((w) => !w.min)) { const px = toPx(b); shot = await native.try('capture', { x: px.x, y: px.y, w: px.width, h: px.height, div: 2 }, 350); }
+  if (!was && view !== 'launchpad' && wins.some((w) => !w.min)) { const px = toPx(b); shot = await native.try('capture', { x: px.x, y: px.y, w: px.width, h: px.height, div: 2 }, 600); }
   if (overlay !== view) return;
-  W.overlay.setBounds(b);
+  place(W.overlay, b);
   send(W.overlay, 'scene', scene(W.overlay));
-  send(W.overlay, 'open', { view, data, shot, was: !!was, top: barOn() ? c().bar.height : 0 });
+  send(W.overlay, 'open', { view, data, shot, was: !!was, top: barTop(), bottom: dockOn() && c().dock.position === 'bottom' ? dockThick() + c().dock.gap : 0 });
   W.overlay.show(); W.overlay.moveTop(); W.overlay.focus();
   // La barre et le dock restent cliquables : on passe d'un menu à l'autre sans fermer
   for (const w of [W.bar, W.dock]) if (alive(w) && w.isVisible()) w.moveTop();
-  send(W.bar, 'overlay', view);
-  if (view === 'control') refreshStatus();
+  send(W.bar, 'overlay', view); pollPointer();
+  if (LIVE.includes(view)) refreshStatus();
 }
 let overlayLast = null;
 async function closeOverlay(refocus) {
@@ -400,7 +486,7 @@ async function act(id, arg) {
   log('action', id);
   const target = fg && fg.app ? fg.hwnd : 0;
   switch (id) {
-    case 'spotlight': case 'control': case 'launchpad': case 'calendar': return openOverlay(id);
+    case 'spotlight': case 'control': case 'launchpad': case 'calendar': case 'sound': case 'network': return openOverlay(id);
     case 'settings': closeOverlay(false); return openSettings(arg);
     case 'toggle-dock': return setConfig({ dock: { on: !c().dock.on } });
     case 'toggle-bar': return setConfig({ bar: { on: !c().bar.on } });
@@ -411,10 +497,10 @@ async function act(id, arg) {
     case 'open': if (arg) { const e = await shell.openPath(arg); if (e) hud({ icon: 'folder', text: 'Introuvable : ' + base(arg) }); } return;
     case 'url': { if (!arg) return; const u = /^[a-z][a-z0-9+.-]*:/i.test(arg) ? arg : 'https://' + arg; return openUri(u); }
     case 'run': if (arg && !native.mock) spawn(arg, { shell: true, detached: true, stdio: 'ignore', windowsHide: false }).unref(); return;
-    case 'snap': return native.try('snap', { hwnd: target, zone: arg || 'left', gap: Math.round(c().windows.gap * disp().scaleFactor) });
+    case 'snap': return onTarget('snap', { hwnd: target, zone: arg || 'left', gap: Math.round(c().windows.gap * disp().scaleFactor) });
     case 'win-min': return target && minimize(target);
-    case 'win-max': return target && native.try('toggleMax', { hwnd: target });
-    case 'win-close': return target && native.try('close', { hwnd: target });
+    case 'win-max': return target && onTarget('toggleMax', { hwnd: target });
+    case 'win-close': return target && onTarget('close', { hwnd: target });
     case 'win-activate': { const w = wins.find((x) => x.hwnd === arg); return w && activate(w); }
     case 'taskview': return native.try('keys', { combo: 'Win+Tab' });
     case 'desktop': return native.try('keys', { combo: 'Win+D' });
@@ -528,12 +614,13 @@ function countUse(k) { uses[k] = (uses[k] || 0) + 1; try { fs.writeFileSync(uses
 async function search(q) {
   const s = c().search, out = []; q = q.trim(); if (!q) {
     const top = Object.entries(uses).filter(([k]) => k.startsWith('app:')).sort((a, b) => b[1] - a[1]).map(([k]) => appById(k.slice(4))).filter(Boolean).slice(0, 5);
-    return Promise.all(top.map(async (a) => ({ kind: 'app', group: 'Récents', title: a.name, sub: 'Application', id: a.id, icon: isExplorer(a) ? null : await icon(appRef(a)), glyph: isExplorer(a) ? 'folder' : null })));
+    return Promise.all(top.map(async (a) => ({ kind: 'app', group: 'Récents', title: a.name, sub: 'Application', id: a.id, ...(await pic(a)) })));
   }
   if (s.calc) { const v = calc(q); if (v !== null) out.push({ kind: 'calc', group: 'Calcul', title: v.toLocaleString('fr-FR', { maximumFractionDigits: 10 }), sub: q, value: String(v), glyph: 'calc', s: 200 }); }
   if (s.web && isUrl(q)) out.push({ kind: 'url', group: 'Web', title: q, sub: 'Ouvrir le site', url: q, glyph: 'globe', s: 120 });
-  const ap = apps.map((a) => ({ a, s: score(q, a.name) })).filter((x) => x.s > 0).map((x) => ({ ...x, s: x.s + Math.min(25, (uses['app:' + x.a.id] || 0) * 2.5) })).sort((x, y) => y.s - x.s).slice(0, 6);
-  for (const { a, s: sc } of ap) out.push({ kind: 'app', group: 'Applications', title: a.name, sub: wins.some((w) => matches(a, w)) ? 'Application · ouverte' : 'Application', id: a.id, icon: isExplorer(a) ? null : await icon(appRef(a)), glyph: isExplorer(a) ? 'folder' : null, s: sc });
+  // Un outil masqué n'apparaît que si on tape vraiment son nom
+  const ap = apps.map((a) => ({ a, s: isHidden(a) && !(q.length > 3 && score(q, a.name) >= 85) ? 0 : score(q, a.name) })).filter((x) => x.s > 0).map((x) => ({ ...x, s: x.s + Math.min(25, (uses['app:' + x.a.id] || 0) * 2.5) })).sort((x, y) => y.s - x.s).slice(0, 6);
+  for (const { a, s: sc } of ap) out.push({ kind: 'app', group: 'Applications', title: a.name, sub: isHidden(a) ? 'Outil masqué' : wins.some((w) => matches(a, w)) ? 'Application · ouverte' : 'Application', id: a.id, ...(await pic(a)), s: sc });
   for (const w of wins) { const sc = score(q, w.title); if (sc >= 50) out.push({ kind: 'window', group: 'Fenêtres', title: w.title, sub: base(w.exe), hwnd: w.hwnd, glyph: 'window', s: sc - 15 }); }
   if (s.commands) {
     ACTIONS.filter((a) => !a.arg).map((a) => ({ a, s: score(q, a.label) })).filter((x) => x.s >= 50).sort((x, y) => y.s - x.s).slice(0, 4).forEach(({ a, s: sc }) => out.push({ kind: 'action', group: 'Actions', title: a.label, sub: a.group, action: a.id, glyph: a.icon, s: sc - 8 }));
@@ -549,14 +636,14 @@ async function files(q) {
 }
 
 // ───────────────────────── Dialogue avec les pages ─────────────────────────
-const MENU_KEYS = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', all: 'Ctrl+A', find: 'Ctrl+F', new: 'Ctrl+N', open: 'Ctrl+O', save: 'Ctrl+S', print: 'Ctrl+P', tab: 'Ctrl+T', closeTab: 'Ctrl+W', full: 'F11', zoomIn: 'Ctrl+Plus', zoomOut: 'Ctrl+Minus', reload: 'F5' };
+const MENU_KEYS = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', all: 'Ctrl+A', find: 'Ctrl+F', new: 'Ctrl+N', open: 'Ctrl+O', save: 'Ctrl+S', print: 'Ctrl+P', tab: 'Ctrl+T', closeTab: 'Ctrl+W', full: 'F11', newWindow: 'Ctrl+N', newFolder: 'Ctrl+Shift+N', selectAddress: 'Ctrl+L', back: 'Alt+Left', forward: 'Alt+Right', reopen: 'Ctrl+Shift+T', history: 'Ctrl+H', zoomReset: 'Ctrl+0', zoomIn: 'Ctrl+Plus', zoomOut: 'Ctrl+Minus', reload: 'F5' };
 const FOLDERS = { home: 'home', desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
 const api = {
   boot: (_a, w) => ({ scene: scene(w), actions: ACTIONS, zones: ZONES, walls: WALLS, status, fg, model, shortcutState, version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
   set: (p) => { setConfig(p); return c(); },
   act: ({ id, arg }) => act(id, arg),
   'dock-click': ({ key, mod }) => clickItem(key, mod),
-  'dock-rects': (r) => { dockRects = r; },
+  'dock-rects': (r) => { dockRects = r; updateCover(); },
   'dock-mouse': (over) => { if (alive(W.dock)) W.dock.setIgnoreMouseEvents(!over, { forward: true }); },
   'dock-order': (keys) => { const p = c().dock.pins || []; setConfig({ dock: { pins: [...keys.map((k) => p.find((x) => (x.id || x.exe) === k)).filter(Boolean), ...p.filter((x) => !keys.includes(x.id || x.exe))] } }); },
   pin: ({ key, on }) => {
@@ -567,11 +654,12 @@ const api = {
     setConfig({ dock: { pins: [...pins, a.id ? { id: a.id, name: a.name, target: a.target } : { exe: a.exe, name: a.name }] } });
   },
   menu: ({ items, x, y, up, side }, w) => { const b = w.getBounds(), d = disp().bounds; return openOverlay('menu', { items, x: x + b.x - d.x, y: y + b.y - d.y, up, side, force: true }); },
-  popover: ({ view }) => openOverlay(view),
+  popover: ({ view, data }) => openOverlay(view, data || {}),
   close: (refocus) => closeOverlay(refocus !== false),
-  'menu-key': async (k) => { closeOverlay(true); await sleep(230); if (MENU_KEYS[k]) native.try('keys', { combo: MENU_KEYS[k] }); },
+  'menu-key': async (k) => { const h = fg && fg.app ? fg.hwnd : 0; await closeOverlay(false); if (!h || !MENU_KEYS[k]) return; if ((await onTarget('keysTo', { hwnd: h, combo: MENU_KEYS[k] })) === false) hud({ icon: 'keyboard', text: 'La fenêtre n’a pas répondu' }); },
+  'new-folder': async () => { await closeOverlay(false); const d = app.getPath('desktop'); let n = 'Nouveau dossier'; for (let i = 2; fs.existsSync(path.join(d, n)); i++) n = `Nouveau dossier (${i})`; try { fs.mkdirSync(path.join(d, n)); hud({ icon: 'folder', text: 'Dossier créé sur le bureau', sub: n }); } catch (e) { log('dossier', e.message); hud({ icon: 'folder', text: 'Création impossible' }); } },
   folder: (k) => { closeOverlay(false); if (k === 'pc') return exec('explorer.exe', ['shell:MyComputerFolder']); if (FOLDERS[k]) return shell.openPath(app.getPath(FOLDERS[k])); },
-  'item-windows': async ({ key, op }) => { const it = model.items.find((i) => i.key === key); if (!it) return; if (op === 'close') it.windows.forEach((w) => native.try('close', { hwnd: w.hwnd })); if (op === 'min') for (const w of it.windows) if (!w.min) await minimize(w.hwnd); if (op === 'new') launch(it); },
+  'item-windows': async ({ key, op }) => { const it = model.items.find((i) => i.key === key); if (!it) return; if (op === 'close') it.windows.forEach((w) => onTarget('close', { hwnd: w.hwnd })); if (op === 'min') for (const w of it.windows) if (!w.min) await minimize(w.hwnd); if (op === 'new') launch(it); },
   search, files,
   'open-result': async (r) => {
     await closeOverlay(r.kind === 'action');
@@ -583,7 +671,9 @@ const api = {
     if (r.kind === 'action') return act(r.action);
     if (r.kind === 'calc') { require('electron').clipboard.writeText(r.value); hud({ icon: 'calc', text: 'Résultat copié', sub: r.title }); }
   },
-  apps: async () => Promise.all(apps.map(async (a) => ({ id: a.id, name: a.name, glyph: isExplorer(a) ? 'folder' : null, icon: isExplorer(a) ? null : await icon(appRef(a)) }))),
+  apps: () => visibleApps().map(appView),
+  'apps-all': () => apps.map((a) => ({ ...appView(a), hidden: isHidden(a), kind: filter.kind(a) })),
+  'app-hide': ({ id, on }) => { const k = c().apps, a = appById(id); if (!a) return; const drop = (l) => l.filter((x) => x !== id); setConfig({ apps: { hidden: on ? [...drop(k.hidden), id] : drop(k.hidden), shown: on || !filter.kind(a) ? drop(k.shown) : [...drop(k.shown), id] } }); broadcast('apps', apps.length); },
   launch: async (id) => { await closeOverlay(false); launch(appById(id)); },
   status: async () => { await refreshStatus(); return status; },
   media: async (cmd) => { const m = await native.try('media', { cmd }); if (cmd) setTimeout(pushMedia, 350); return m; },
@@ -630,14 +720,15 @@ app.whenReady().then(async () => {
   cfg = new Config(path.join(app.getPath('userData'), 'reglages.json'));
   clock.speed = c().wallpaper.speed;
   try { uses = JSON.parse(fs.readFileSync(usesFile(), 'utf8')); } catch { uses = {}; }
+  fs.rm(path.join(app.getPath('userData'), 'icones'), { recursive: true, force: true }, () => {}); // cache de la version 1.0
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
   native.on('dead', () => dialog.showErrorBox('Nacre', 'Le moteur natif ne démarre pas. Vérifie que ton antivirus n’a pas bloqué NacreHost.exe, puis relance Nacre.'));
-  native.on('windows', (l) => { wins = l || []; for (const h of shots.keys()) if (!wins.some((w) => w.hwnd === h)) shots.delete(h); pushDock(); });
+  native.on('windows', (l) => { wins = l || []; for (const h of shots.keys()) if (!wins.some((w) => w.hwnd === h)) shots.delete(h); fitNew(); updateCover(); pushDock(); });
   const onFg = (f) => {
     const was = fg && fg.fullscreen, cov = fg && fg.max; if (f && !(alive(W.settings) && f.hwnd === hwnd(W.settings))) fg = f; else if (f) fg = { ...f, caption: null };
-    broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen) || cov !== (fg && fg.max)) { pushScene(); if (alive(W.bar)) (fg && fg.fullscreen ? W.bar.hide() : showInactive(W.bar)); }
-    pushDock(); placeLights();
+    broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen) || cov !== (fg && fg.max)) { pushScene(); for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else showInactive(w); } }
+    updateCover(); pushDock(); placeLights();
   };
   native.on('foreground', onFg);
   native.on('moving', () => alive(W.lights) && W.lights.hide());
@@ -657,7 +748,7 @@ app.whenReady().then(async () => {
 
   const relayout = () => { clearTimeout(relayout.t); relayout.t = setTimeout(() => apply().catch((e) => log(e.stack)), 500); };
   screen.on('display-added', relayout); screen.on('display-removed', relayout);
-  screen.on('display-metrics-changed', (_e, _d, ch) => (ch.length === 1 && ch[0] === 'workArea' ? layout() : relayout()));
+  screen.on('display-metrics-changed', (_e, _d, ch) => (ch.length === 1 && ch[0] === 'workArea' ? (layout(), setTimeout(holdPlaces, 120), setTimeout(holdPlaces, 600)) : relayout()));
   nativeTheme.on('updated', () => { pushScene(); });
   batterySaver = powerMonitor.isOnBatteryPower();
   powerMonitor.on('on-battery', () => { batterySaver = true; pushScene(); });
@@ -665,10 +756,10 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', relayout);
   setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
-  setInterval(() => { if (overlay === 'control' || (barOn() && c().bar.media)) pushMedia(); if (overlay === 'control') refreshStatus(); }, 3000);
+  setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media)) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
   setInterval(loadApps, 10 * 60000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay }) });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover }) });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault(); quitting = true;

@@ -33,8 +33,11 @@ void main(){
 export class Glass {
   constructor(canvas, { host = document.body, wallpaper = false, map } = {}) {
     this.cv = canvas; this.host = host; this.full = wallpaper; this.map = map; this.dirty = true; this.on = true; this.last = 0;
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; });
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; document.documentElement.classList.remove('verre'); });
     canvas.addEventListener('webglcontextrestored', () => this.init());
+    // Une animation peut finir après la dernière image dessinée (PC lent) : on redessine alors une fois de plus
+    for (const ev of ['animationend', 'transitionend']) document.addEventListener(ev, () => { this.dirty = true; });
+    document.addEventListener('visibilitychange', () => { this.settle(); });
     this.init(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
   }
   init() {
@@ -57,6 +60,8 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     if (!url) { this.shot = null; this.dirty = true; return Promise.resolve(); }
     return new Promise((r) => { const i = new Image(); i.onload = () => { this.shot = i; this.shotNew = true; this.dirty = true; r(); }; i.onerror = () => { this.shot = null; r(); }; i.src = url; });
   }
+  /** Redessine plusieurs fois après une ouverture, quelle que soit la vitesse de la machine. */
+  settle() { this.kick(500); for (const t of [120, 350, 800, 1600]) setTimeout(() => { this.dirty = true; }, t); }
   kick(ms = 400) { this.until = Math.max(this.until || 0, performance.now() + ms); }
   loop(now) {
     requestAnimationFrame(this.loop);
@@ -89,6 +94,7 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     }).filter(Boolean);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(0, 0, 0, 0); gl.disable(gl.BLEND);
     if (!els.length && !this.full) { gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    if (els.length) document.documentElement.classList.add('verre');
     // 1. Le fond, rendu avec une marge pour que la réfraction ait de la matière au-delà des bords
     const pad = 40, q = (this.shot ? 1 : Math.max(0.5, s.config.wallpaper.quality)) * Math.min(dpr, 1.5), tw = Math.max(8, Math.round((W + pad * 2) * q)), th = Math.max(8, Math.round((H + pad * 2) * q));
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);

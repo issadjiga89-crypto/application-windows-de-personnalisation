@@ -19,3 +19,27 @@ test('réglages : un fichier abîmé est conservé et ne bloque pas le démarrag
   const c = new Config(f); assert.equal(c.data.dock.size, DEFAULTS.dock.size); assert.ok(fs.existsSync(f + '.abime')); c.set({ dock: { size: 60 } }); c.save(); assert.equal(new Config(f).data.dock.size, 60);
 });
 test('raccourcis par défaut : actions connues, sans doublon', () => { const s = DEFAULTS.shortcuts; assert.equal(new Set(s.map((x) => x.keys)).size, s.length); for (const x of s) assert.ok(ACTIONS.some((a) => a.id === x.action), x.action); });
+
+const { kind, isHidden } = require('../src/main/filter'); const { upgrade } = require('../src/main/config'); const { compose, blank, at, T } = require('../src/main/iconart');
+test('applications : outils sensibles et accessoires masqués, le reste visible', () => {
+  for (const n of ['Éditeur du Registre', 'Services', 'Services de composants', 'Initiateur iSCSI', 'Invite de commandes', 'Windows PowerShell (x86)', 'Défragmenter et optimiser les lecteurs', 'Install all class filters', 'Test (Win) Program', 'Observateur d’événements', 'ODBC Data Sources (32-bit)', 'Pare-feu Windows Defender avec fonctions avancées de sécurité']) assert.equal(kind({ name: n }), 'sensible', n);
+  for (const n of ['Narrateur', 'Cortana', 'Astuces', 'Compagnon de la console Xbox', 'Math Input Panel', 'Internet Explorer']) assert.equal(kind({ name: n }), 'accessoire', n);
+  for (const n of ['Microsoft Edge', 'Steam', 'Claude', 'Quick Share', 'AnyDesk', 'Photos', 'Calculatrice', 'Paramètres', 'Microsoft Store', 'OneDrive', 'iTunes', 'UnlockTool', '053LLM Tool', 'TSM-PRO Edition', 'Rufus', 'Terminal', 'Caméra', 'Bloc-notes', 'WhatsApp', 'Runway']) assert.equal(kind({ name: n }), null, n);
+  const p = { hidden: ['s'], shown: ['r'] }; assert.ok(isHidden({ id: 's', name: 'Steam' }, p)); assert.ok(!isHidden({ id: 'r', name: 'Services' }, p));
+});
+test('mise à jour depuis la 1.0 : choix gardés, anciens défauts corrigés', () => {
+  const o = merge(DEFAULTS, upgrade({ enabled: true, wallpaper: { id: 'horizon', quality: 0.75 }, dock: { icons: 'glass', autohide: false, size: 61, gap: 8 }, bar: { height: 30 } }));
+  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v], [true, 'horizon', 1, 'color', 'smart', 61, 'smart', 2]);
+  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 2, dock: { icons: 'glass' } }).dock.icons, 'glass');
+});
+test('icônes : chaque dessin devient une tuile pleine', () => {
+  const S = 128, paint = (f) => { const m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = f(x, y); if (c) m.d.set([...c, 255], at(m, x, y)); } return m; }, near = (x, y, r) => Math.hypot(x - 64, y - 64) < r, px = (m, x, y) => [...m.d.slice(at(m, x, y), at(m, x, y) + 4)];
+  const zoom = compose(paint((x, y) => (near(x, y, 12) ? [255, 255, 255] : [0, 120, 215])), {}); assert.equal(zoom.shape, 'zoom');
+  assert.ok(px(zoom.tile, T / 2 - 45, T / 2)[0] > 230, 'le petit logo est agrandi'); assert.ok(px(zoom.tile, 20, T / 2)[2] > 150);
+  assert.equal(compose(paint((x, y) => (near(x, y, 50) ? [255, 255, 255] : [240, 60, 50]))).shape, 'plaque');
+  assert.equal(compose(paint((x, y) => near(x, y, 63) && (near(x, y, 30) ? [255, 255, 255] : [20, 40, 90]))).shape, 'rond');
+  const framed = compose(paint((x, y) => (Math.min(x, y, S - 1 - x, S - 1 - y) < 1 ? [200, 200, 200] : Math.abs(x - 64) < 16 && Math.abs(y - 64) < 9 ? [220, 30, 30] : null))); assert.equal(framed.shape, 'libre'); assert.ok(px(framed.tile, T / 2 - 60, T / 2)[1] < 80, 'le filet est retiré et le dessin agrandi');
+  const white = compose(paint((x, y) => near(x, y, 30 + 20 * Math.sin(Math.atan2(y - 64, x - 64) * 6)) && [255, 255, 255]), { plate: 'transparent', name: 'Paramètres' }); assert.ok(Math.min(...px(white.tile, T / 2, 12).slice(0, 3)) < 200, 'un dessin blanc reçoit un fond coloré');
+  for (const a of [zoom, framed, white]) { assert.equal(px(a.tile, 0, 0)[3], 0); assert.equal(px(a.tile, T / 2, T / 2)[3], 255); }
+  assert.equal(compose(blank(32)), null);
+});

@@ -36,6 +36,8 @@ static class Input
         return N.SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(N.INPUT))) == l.Count;
     }
 
+    public static void Nudge() => N.SendInput(2, new[] { K(0xE8, false), K(0xE8, true) }, Marshal.SizeOf(typeof(N.INPUT)));
+
     public static bool Type(string text)
     {
         var l = new List<N.INPUT>();

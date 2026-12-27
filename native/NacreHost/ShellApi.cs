@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data.OleDb;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using D = System.Collections.Generic.Dictionary<string, object>;
 
@@ -34,7 +35,59 @@ static class ShellApi
         return l;
     }
 
+    /// Image d'une application. Pour celles du Microsoft Store, on lit le dessin d'origine dans le paquet :
+    /// l'image fournie par le shell n'est qu'un petit logo perdu au milieu d'un carré de couleur.
     public static object Icon(string path, int size)
+    {
+        const string AF = "shell:AppsFolder\\";
+        if (path != null && path.StartsWith(AF) && path.IndexOf('!') > 0)
+        {
+            try { var s = Store(path.Substring(AF.Length)); if (s != null) return s; }
+            catch (Exception e) { Program.Emit("log", "icône " + path + " : " + e.Message); }
+        }
+        var img = ShellIcon(path, size);
+        return img == null ? null : new D { ["img"] = img };
+    }
+
+    static string PackageDir(string family)
+    {
+        foreach (var p in new Windows.Management.Deployment.PackageManager().FindPackagesForUser("", family))
+            if (!p.IsFramework && !p.IsResourcePackage) return p.InstalledLocation.Path;
+        return null;
+    }
+    static D Store(string aumid)
+    {
+        int cut = aumid.IndexOf('!'); string family = aumid.Substring(0, cut), app = aumid.Substring(cut + 1);
+        var dir = PackageDir(family); if (dir == null) return null;
+        var x = new System.Xml.XmlDocument(); x.Load(Path.Combine(dir, "AppxManifest.xml"));
+        System.Xml.XmlElement ve = null;
+        foreach (System.Xml.XmlElement a in x.SelectNodes("//*[local-name()='Application']"))
+            if (string.Equals(a.GetAttribute("Id"), app, StringComparison.OrdinalIgnoreCase)) ve = a.SelectSingleNode("*[local-name()='VisualElements']") as System.Xml.XmlElement;
+        if (ve == null) return null;
+        string best = null; int score = -1;
+        foreach (var attr in new[] { "Square44x44Logo", "Square30x30Logo", "Square150x150Logo" })
+        {
+            var rel = ve.GetAttribute(attr); if (string.IsNullOrEmpty(rel)) continue;
+            string full = Path.Combine(dir, rel), folder = Path.GetDirectoryName(full), stem = Path.GetFileNameWithoutExtension(full);
+            if (!Directory.Exists(folder)) continue;
+            foreach (var f in Directory.GetFiles(folder, stem + "*.png", SearchOption.AllDirectories))
+            {
+                var n = Path.GetFileName(f).ToLowerInvariant(); var rest = n.Substring(stem.Length);
+                if (rest.Length == 0 || (rest[0] != '.' && rest[0] != '_') || f.ToLowerInvariant().Contains("contrast-")) continue;
+                var m = System.Text.RegularExpressions.Regex.Match(rest, @"targetsize-(\d+)"); int px;
+                if (m.Success) px = int.Parse(m.Groups[1].Value);
+                else { var sc = System.Text.RegularExpressions.Regex.Match(rest, @"scale-(\d+)"); px = 44 * (sc.Success ? int.Parse(sc.Groups[1].Value) : 100) / 100; }
+                // Sans plaque d'abord, puis la plus grande image ; au-delà de 256 px le gain est nul
+                int s = Math.Min(px, 256) + (rest.Contains("altform-unplated") ? 400 : rest.Contains("lightunplated") ? 300 : m.Success ? 100 : 0) - (px < 40 ? 350 : 0);
+                if (s > score) { score = s; best = f; }
+            }
+            if (score > 0) break;
+        }
+        if (best == null) return null;
+        return new D { ["img"] = Convert.ToBase64String(File.ReadAllBytes(best)), ["plate"] = ve.GetAttribute("BackgroundColor"), ["store"] = true };
+    }
+
+    static string ShellIcon(string path, int size)
     {
         var iid = typeof(N.IShellItemImageFactory).GUID;
         if (N.SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var f) != 0 || f == null) return null;

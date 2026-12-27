@@ -29,10 +29,16 @@ static class Wins
         listTimer = new Timer { Interval = 90 };
         listTimer.Tick += (s, e) => { listTimer.Stop(); Program.Emit("windows", List()); };
         settleTimer = new Timer { Interval = 140 };
-        settleTimer.Tick += (s, e) => { settleTimer.Stop(); moving = false; Program.Emit("foreground", Foreground()); };
+        settleTimer.Tick += (s, e) => { settleTimer.Stop(); moving = false; seen = Spot(lastFg); Program.Emit("foreground", Foreground()); Program.Emit("windows", List()); };
+        // Fenêtres d'arrière-plan déplacées : la barre et le dock ont besoin de leur position exacte
+        restTimer = new Timer { Interval = 350 };
+        restTimer.Tick += (s, e) => { restTimer.Stop(); Program.Emit("windows", List()); };
         // Filet de sécurité : certains changements de premier plan n'émettent pas d'événement
         var watch = new Timer { Interval = 1000 };
-        watch.Tick += (s, e) => { var h = N.GetForegroundWindow(); if (h != IntPtr.Zero && h != lastFg && !ignored.Contains(h.ToInt64())) { lastFg = h; Program.Emit("foreground", Foreground()); } };
+        watch.Tick += (s, e) => { var h = N.GetForegroundWindow(); if (h != IntPtr.Zero && h != lastFg && !ignored.Contains(h.ToInt64())) { lastFg = h; Program.Emit("foreground", Foreground()); }
+            var all = new StringBuilder(); N.EnumWindows((w, p) => { if (IsApp(w)) all.Append(Spot(w)).Append(';'); return true; }, IntPtr.Zero);
+            if (all.ToString() != places) { places = all.ToString(); if (!restTimer.Enabled) restTimer.Start(); }
+            var spot = Spot(lastFg); if (spot != seen) { seen = spot; if (!settleTimer.Enabled) settleTimer.Start(); } };
         watch.Start();
         proc = OnEvent;
         N.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, proc, 0, 0, 0);  // premier plan
@@ -43,12 +49,16 @@ static class Wins
         N.SetWinEventHook(0x8017, 0x8018, IntPtr.Zero, proc, 0, 0, 0);  // bureaux virtuels
     }
 
+    static Timer restTimer; static string seen = "", places = "";
+    /// Position et état d'une fenêtre, pour repérer un changement passé sans événement.
+    static string Spot(IntPtr h) { if (h == IntPtr.Zero) return ""; var f = Frame(h); return h + "|" + f.L + "|" + f.T + "|" + f.W + "|" + f.H + "|" + N.IsIconic(h) + N.IsZoomed(h); }
+
     static void OnEvent(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint t, uint time)
     {
         if (obj != 0 || child != 0 || h == IntPtr.Zero) return;
         if (ev == 0x800B)
         {
-            if (h != lastFg) return;
+            if (h != lastFg) { if (!restTimer.Enabled && IsApp(h)) restTimer.Start(); return; }
             if (!moving) { moving = true; Program.Emit("moving", h.ToInt64()); }
             settleTimer.Stop(); settleTimer.Start();
             return;
@@ -102,10 +112,11 @@ static class Wins
     static D Info(IntPtr h)
     {
         N.GetWindowThreadProcessId(h, out var pid);
+        bool min = N.IsIconic(h);
         return new D
         {
             ["hwnd"] = h.ToInt64(), ["title"] = N.Text(h), ["exe"] = Exe(pid), ["aumid"] = Aumid(h),
-            ["min"] = N.IsIconic(h), ["max"] = N.IsZoomed(h)
+            ["min"] = min, ["max"] = N.IsZoomed(h), ["rect"] = min ? null : R(Frame(h))
         };
     }
 
@@ -137,7 +148,7 @@ static class Wins
         var mi = Mon(h);
         d["desktop"] = desktop; d["app"] = !desktop && IsApp(h); d["rect"] = R(fr);
         d["fullscreen"] = !desktop && !N.IsIconic(h) && fr.L <= mi.rcMonitor.L && fr.T <= mi.rcMonitor.T && fr.R >= mi.rcMonitor.R && fr.B >= mi.rcMonitor.B
-                          && (N.GetWindowLongPtr(h, -16).ToInt64() & 0xC00000) != 0xC00000;
+                          && (N.GetWindowLongPtr(h, -16).ToInt64() & 0xC00000) != 0xC00000 && !(N.IsZoomed(h) && (N.GetWindowLongPtr(h, -16).ToInt64() & 0x40000) != 0);
         // Boutons système : zone réelle communiquée par le gestionnaire de fenêtres
         long style = N.GetWindowLongPtr(h, -16).ToInt64();
         if (!desktop && !N.IsIconic(h) && (style & 0xC00000) == 0xC00000 && N.DwmGetWindowAttribute(h, 5, out N.RECT cb, 16) == 0 && cb.W > 30 && cb.H > 8)
@@ -165,6 +176,8 @@ static class Wins
     {
         if (!N.IsWindow(h)) return false;
         if (N.IsIconic(h)) N.ShowWindowAsync(h, 9);
+        // Windows n'accorde le premier plan qu'au programme ayant reçu la dernière action : on en émet une, neutre.
+        Input.Nudge();
         if (N.SetForegroundWindow(h) && N.GetForegroundWindow() == h) return true;
         // Windows refuse parfois de donner le focus : on se rattache brièvement au fil actif.
         uint me = N.GetCurrentThreadId(), other = N.GetWindowThreadProcessId(N.GetForegroundWindow(), out _);
@@ -172,6 +185,51 @@ static class Wins
         N.BringWindowToTop(h); N.SetForegroundWindow(h);
         N.AttachThreadInput(me, other, false);
         return true;
+    }
+
+    static int elevated = -1;
+    static bool Elevated(IntPtr process, bool ifDenied)
+    {
+        if (!N.OpenProcessToken(process, 8, out var t)) return ifDenied;
+        try { return N.GetTokenInformation(t, 20, out int v, 4, out _) && v != 0; } finally { N.CloseHandle(t); }
+    }
+    /// Windows interdit de piloter une application lancée en administrateur : mieux vaut le dire que d'échouer en silence.
+    public static void Guard(IntPtr h)
+    {
+        if (elevated < 0) elevated = Elevated(N.GetCurrentProcess(), false) ? 1 : 0;
+        if (elevated == 1 || h == IntPtr.Zero) return;
+        N.GetWindowThreadProcessId(h, out var pid);
+        var p = N.OpenProcess(0x1000, false, pid);
+        if (p == IntPtr.Zero) throw new Exception("admin");
+        try { if (Elevated(p, true)) throw new Exception("admin"); } finally { N.CloseHandle(p); }
+    }
+    /// Envoie une combinaison à une fenêtre précise, une fois qu'elle est vraiment au premier plan.
+    public static bool KeysTo(IntPtr h, string combo)
+    {
+        if (!N.IsWindow(h)) return false;
+        Guard(h);
+        for (int i = 0; i < 25; i++)
+        {
+            if (N.GetForegroundWindow() == h) { System.Threading.Thread.Sleep(40); return Input.Keys(combo); }
+            if (i % 8 == 0) Activate(h);
+            System.Threading.Thread.Sleep(20);
+        }
+        return false;
+    }
+    /// Ramène dans l'écran une fenêtre qui en déborde. `top` : hauteur de la barre de menus.
+    public static bool Fit(IntPtr h, int top, int gap)
+    {
+        if (!IsApp(h) || N.IsZoomed(h) || N.IsIconic(h)) return false;
+        var mi = Mon(h); var wa = mi.rcWork; var fr = Frame(h); N.GetWindowRect(h, out var wr);
+        if (mi.rcMonitor.L == 0 && mi.rcMonitor.T == 0) wa.T = Math.Max(wa.T, mi.rcMonitor.T + top);
+        if (fr.L >= wa.L - 8 && fr.T >= wa.T - 2 && fr.R <= wa.R + 8 && fr.B <= wa.B + 8) return false;
+        bool sizable = (N.GetWindowLongPtr(h, -16).ToInt64() & 0x40000) != 0;
+        int w = fr.W, hh = fr.H;
+        if (sizable) { w = Math.Min(w, wa.W - 2 * gap); hh = Math.Min(hh, wa.H - 2 * gap); }
+        int x = w > wa.W ? wa.L : Math.Max(wa.L, Math.Min(fr.L, wa.R - w)), y = hh > wa.H ? wa.T : Math.Max(wa.T, Math.Min(fr.T, wa.B - hh));
+        if (sizable && w < fr.W) x = wa.L + (wa.W - w) / 2;
+        if (sizable && hh < fr.H) y = wa.T + (wa.H - hh) / 2;
+        return N.SetWindowPos(h, IntPtr.Zero, x - (fr.L - wr.L), y - (fr.T - wr.T), w + wr.W - fr.W, hh + wr.H - fr.H, 0x4014);
     }
 
     /// Exécute une action sans l'animation Windows (on joue la nôtre à la place).
@@ -190,6 +248,7 @@ static class Wins
     {
         if (h == IntPtr.Zero) { var f = N.GetForegroundWindow(); h = ignored.Contains(f.ToInt64()) ? lastFg : f; }
         if (!IsApp(h)) return false;
+        Guard(h);
         if (zone == "max") { N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; }
         if (zone == "min") { N.ShowWindowAsync(h, 6); return true; }
         if (zone == "close") return N.PostMessage(h, 0x0112, (IntPtr)0xF060, IntPtr.Zero);

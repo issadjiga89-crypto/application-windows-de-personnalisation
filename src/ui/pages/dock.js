@@ -18,17 +18,19 @@ function render() {
   for (const [k, e] of els) if (!keep.has(k)) { e.remove(); els.delete(k); sizes.delete(k); }
   items.forEach((it, n) => {
     let e = els.get(it.key); if (!e) { e = document.createElement('div'); els.set(it.key, e); }
-    const sig = JSON.stringify([it.name, it.icon, it.glyph, it.running, it.active, it.full, (it.windows || []).length]);
+    const sig = JSON.stringify([it.name, it.icon, cfg().icons, it.glyph, it.running, it.active, it.full, (it.windows || []).length]);
     if (e.sig !== sig) {
       const run = e.className.includes('running'); e.sig = sig; e.it = it; e.dataset.key = it.key;
       e.className = it.sep ? 'sep' : `it ${it.glyph ? 'g ' + it.glyph : ''} ${it.running ? 'running' : ''} ${it.active ? 'active' : ''}`;
-      if (!it.sep) { const b = e.querySelector('.tile.bounce') && !(it.running && !run); e.innerHTML = `<div class="tile ${b ? 'bounce' : ''}">${it.glyph ? icon(it.glyph, 30) : it.icon ? `<img src="${esc(it.icon)}" alt="">` : `<span class="lettre">${esc((it.name || '?')[0].toUpperCase())}</span>`}</div>${it.running ? '<i class="dot"></i>' : ''}`; e.setAttribute('role', 'button'); e.setAttribute('aria-label', it.name); }
+      if (!it.sep) { const b = e.querySelector('.tile.bounce') && !(it.running && !run); e.innerHTML = `<div class="tile ${b ? 'bounce' : ''}">${it.glyph ? icon(it.glyph, 30) : it.icon ? `<img src="${esc(cfg().icons === 'color' ? it.icon : it.line)}" alt="">` : `<span class="lettre">${esc((it.name || '?')[0].toUpperCase())}</span>`}</div>${it.running ? '<i class="dot"></i>' : ''}`; e.setAttribute('role', 'button'); e.setAttribute('aria-label', it.name); }
     } else e.it = it;
     if (dock.children[n] !== e) dock.insertBefore(e, dock.children[n] || null);
   });
   G && (G.dirty = true); report();
 }
-function report() { clearTimeout(rt); rt = setTimeout(() => { const o = {}; for (const [k, e] of els) { const r = e.getBoundingClientRect(); o[k] = { x: r.x, y: r.y, w: r.width, h: r.height }; } api('dock-rects', o); }, 120); }
+/** Emprise du dock au repos, sans l'effet loupe ni le décalage du masquage. */
+function zone() { const S = cfg().size, sp = cfg().spacing, n = [...dock.children]; let L = 24 + sp * (n.length - 1); for (const e of n) L += e.it && e.it.sep ? 7 : S; return vert() ? { x: 0, y: (innerHeight - L) / 2, w: S, h: L } : { x: (innerWidth - L) / 2, y: 0, w: L, h: S }; }
+function report() { clearTimeout(rt); rt = setTimeout(() => { const o = {}; for (const [k, e] of els) { const r = e.getBoundingClientRect(); o[k] = { x: r.x, y: r.y, w: r.width, h: r.height }; } o['@dock'] = zone(); api('dock-rects', o); }, 120); }
 // Loupe : la taille suit la distance au pointeur, avec un ressort amorti
 function kick() { if (!raf) raf = requestAnimationFrame(frame); }
 function frame() {
@@ -83,5 +85,9 @@ addEventListener('contextmenu', (e) => {
   api('menu', p === 'bottom' ? { items: m, x: r.x + r.width / 2, y: dock.getBoundingClientRect().y - 10, up: true, side: 'center' } : { items: m, x: p === 'left' ? r.right + 16 : r.x - 16, y: r.y, side: p === 'left' ? 'start' : 'end' });
 });
 on('dock', (m) => { model = m; if (!drag) render(); });
-on('shown', (v) => { shown = v; document.body.classList.toggle('away', !v); G.kick(600); if (!v) setOver(false); });
+on('shown', async ({ v, shot }) => {
+  shown = v; if (!v) setOver(false); if (v && shot) document.documentElement.classList.remove('verre'); // fond opaque jusqu'à la première image du verre
+  if (v) await G.setShot(shot); if (shown !== v) return;
+  document.body.classList.toggle('away', !v); G.settle(); setTimeout(() => { if (!shown) G.setShot(null); report(); }, 480);
+});
 kick();

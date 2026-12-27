@@ -85,10 +85,14 @@ static class Program
         Fast["windows"] = a => Wins.List();
         Fast["foreground"] = a => Wins.Foreground();
         Fast["activate"] = a => Wins.Activate(H(a));
-        Fast["minimize"] = a => Wins.Minimize(H(a), B(a, "quiet"));
+        Fast["minimize"] = a => { Wins.Guard(H(a)); return Wins.Minimize(H(a), B(a, "quiet")); };
         Fast["restore"] = a => Wins.RestoreWin(H(a), B(a, "quiet"));
-        Fast["toggleMax"] = a => { var h = H(a); N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; };
-        Fast["close"] = a => N.PostMessage(H(a), 0x0112, (IntPtr)0xF060, IntPtr.Zero);
+        Fast["toggleMax"] = a => { var h = H(a); Wins.Guard(h); N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; };
+        Fast["allowed"] = a => { Wins.Guard(H(a)); return true; };
+        Bg["keysTo"] = a => Wins.KeysTo(H(a), S(a, "combo"));
+        Fast["fit"] = a => Wins.Fit(H(a), I(a, "top"), I(a, "gap"));
+        Fast["iconsTop"] = a => Desktop.IconsTop(I(a, "top"));
+        Fast["close"] = a => { Wins.Guard(H(a)); return N.PostMessage(H(a), 0x0112, (IntPtr)0xF060, IntPtr.Zero); };
         Fast["snap"] = a => Wins.Snap(H(a), S(a, "zone"), I(a, "gap"));
         Bg["capwin"] = a => Wins.Capture(H(a), I(a, "max", 0));
         Bg["capture"] = a => Desktop.Capture(I(a, "x"), I(a, "y"), I(a, "w"), I(a, "h"), I(a, "div", 2));
