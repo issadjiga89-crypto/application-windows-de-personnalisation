@@ -206,6 +206,12 @@ static class Desktop
         }
         return mode;
     }
+    /// Couche des widgets : posée sur le bureau, sous toutes les fenêtres, et conservée par « Afficher le bureau ».
+    public static bool WidgetLayer(IntPtr h)
+    {
+        var pm = N.FindWindow("Progman", null); if (pm != IntPtr.Zero && N.GetWindow(h, 4) != pm) N.SetWindowLongPtr(h, -8, pm);
+        return N.SetWindowPos(h, (IntPtr)1, 0, 0, 0, 0, 0x4013);
+    }
     public static string CurrentWallpaper() { var s = new StringBuilder(520); N.SystemParametersInfo(0x73, 520, s, 0); return s.ToString(); }
     public static void RefreshDesktop() { var w = CurrentWallpaper(); if (!string.IsNullOrEmpty(w)) N.SystemParametersInfo(20, 0, w, 2); }
 

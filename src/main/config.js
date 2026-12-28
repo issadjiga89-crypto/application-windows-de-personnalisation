@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
-  v: 3,
+  v: 4,
   enabled: false,
   welcomed: false,
   tour: 0,
@@ -17,8 +17,11 @@ const DEFAULTS = {
   },
   bar: { on: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true },
   glass: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff' },
+  start: { style: 'panel', pins: null, recents: true },
+  capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true },
+  widgets: { on: true, style: 'glass' },
   apps: { hidden: [], shown: [] },
-  windows: { fit: true, lights: false, genie: true, gap: 10, speed: 1 },
+  windows: { fit: true, layouts: true, assist: true, lights: false, genie: true, gap: 10, speed: 1 },
   search: { files: true, web: true, calc: true, commands: true, engine: 'google' },
   control: { modules: ['wifi', 'media', 'bluetooth', 'focus', 'battery', 'airplane', 'dark', 'night', 'capture', 'record', 'project', 'taskview', 'notifications', 'lock', 'wallpaper', 'display', 'sound'] },
   shortcuts: [
@@ -31,9 +34,11 @@ const DEFAULTS = {
     { id: 's7', keys: 'Ctrl+Alt+Up', action: 'snap', arg: 'max' },
     { id: 's8', keys: 'Ctrl+Alt+Down', action: 'snap', arg: 'center' },
     { id: 's9', keys: 'Ctrl+Alt+W', action: 'wallpaper-next', arg: '' },
-    { id: 's10', keys: 'Ctrl+Alt+D', action: 'dark', arg: '' }
+    { id: 's10', keys: 'Ctrl+Alt+D', action: 'dark', arg: '' },
+    { id: 's11', keys: 'Ctrl+Alt+F', action: 'layouts', arg: '' },
+    { id: 's12', keys: 'Ctrl+Alt+N', action: 'notifications', arg: '' }
   ],
-  general: { autostart: false, taskbar: 'hide', hud: true, winTap: 'none', nightStrength: 50 }
+  general: { autostart: false, taskbar: 'hide', hud: true, winTap: 'start', nightStrength: 50 }
 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -53,14 +58,21 @@ function merge(def, v) {
 }
 /** Réglages d'une version précédente : on garde les choix faits, on corrige ce qui a changé de sens. */
 function upgrade(raw) {
-  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 3) return raw;
+  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 4) return raw;
+  if (raw.v === 3) return toV4(clone(raw));
   const o = raw.v >= 2 ? clone(raw) : toV2(raw), g = isObj(o.glass) ? o.glass : null;
   // Nouveau verre bleuté : proposé à ceux qui n'avaient pas réglé le leur
   const old = { tone: 'dark', tint: 0.3, blur: 0.25, refraction: 0.6, aberration: 0.35, rim: 0.6 };
   if (g && Object.keys(old).every((k) => g[k] === undefined || g[k] === old[k])) { const acc = g.accent; o.glass = { ...DEFAULTS.glass, ...(acc && acc !== '#ff5d8f' ? { accent: acc } : {}) }; }
   if (isObj(o.dock) && o.dock.icons === 'color') o.dock.icons = 'glass';
   if (isObj(o.control)) o.control.modules = clone(DEFAULTS.control.modules);
-  o.v = 3; return o;
+  return toV4(o);
+}
+/** 1.3 : la touche Windows ouvre le menu de Nacre, deux raccourcis de plus s'ils sont libres. */
+function toV4(o) {
+  if (isObj(o.general) && o.general.winTap === 'none') o.general.winTap = 'start';
+  if (Array.isArray(o.shortcuts)) for (const s of DEFAULTS.shortcuts.slice(-2)) if (!o.shortcuts.some((x) => x && (x.keys === s.keys || x.action === s.action || x.id === s.id))) o.shortcuts.push(clone(s));
+  o.v = 4; return o;
 }
 function toV2(raw) {
   const o = clone(raw), d = isObj(o.dock) ? o.dock : null, b = isObj(o.bar) ? o.bar : null, w = isObj(o.wallpaper) ? o.wallpaper : null;

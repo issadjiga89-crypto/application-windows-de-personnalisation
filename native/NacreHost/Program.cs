@@ -135,6 +135,9 @@ static class Program
         Bg["setOutput"] = a => Sys.SetOutput(S(a, "id"));
         Bg["brightness"] = a => Sys.SetBrightness(I(a, "v"));
         Bg["radio"] = a => Sys.SetRadio(S(a, "kind"), B(a, "on"));
+        Fast["widgetLayer"] = a => Desktop.WidgetLayer(H(a));
+        Bg["notifs"] = a => Notifs.List();
+        Bg["notifClear"] = a => Notifs.Clear(I(a, "id"));
         Bg["net"] = a => Net.State();
         Bg["wifiList"] = a => Net.Wifi(B(a, "scan"));
         Bg["wifiConnect"] = a => Net.Connect(S(a, "ssid"), S(a, "key"));

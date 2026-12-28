@@ -93,7 +93,7 @@ addEventListener('mouseup', (e) => {
   const t = dock.down; dock.down = null; if (!t) return;
   if (drag) { const d = drag; drag = null; d.g.remove(); t.classList.remove('drag'); if (d.out) api('pin', { key: t.it.key, on: false }); else api('dock-order', [...dock.children].filter((c) => c.it && c.it.pinned).map((c) => c.it.key)); setOver(inside(e.clientX, e.clientY)); return; }
   if (e.button || !t.contains(e.target)) return; const it = t.it;
-  if (it.key.startsWith('@f-')) return api('folder', it.key.slice(3)); if (it.key === '@apps') return api('act', { id: 'launchpad' }); if (it.key === '@trash') return api('act', { id: 'trash-open' });
+  if (it.key.startsWith('@f-')) return api('folder', it.key.slice(3)); if (it.key === '@apps') return api('act', { id: 'start' }); if (it.key === '@trash') return api('act', { id: 'trash-open' });
   if (!it.running) { const q = t.querySelector('.tile'); q.classList.remove('bounce'); void q.offsetWidth; q.classList.add('bounce'); G.kick(2000); setTimeout(() => q.classList.remove('bounce'), 1900); }
   api('dock-click', { key: it.key, mod: { newWindow: e.shiftKey || e.ctrlKey } });
 });

@@ -11,7 +11,9 @@ const { ACTIONS, ZONES, WINDOWS_PAGES } = require('./actions');
 const { score, calc, ENGINES, isUrl } = require('./search');
 const filter = require('./filter');
 const { Worker } = require('worker_threads');
+const { Feeds, Timer, freeSpot } = require('./feeds');
 const WALLS = require('../ui/lib/walls.json');
+const LAYOUTS = require('../ui/lib/layouts.json');
 
 const WIN = process.platform === 'win32';
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -123,7 +125,7 @@ function place(w, r) {
   if (!alive(w)) return; w.nacreRect = r = round(r);
   for (let i = 0; i < 3; i++) { w.setBounds(r); if (same(w.getBounds(), r)) break; }
 }
-function holdPlaces() { for (const w of [W.bar, W.dock, W.overlay, W.hud, W.fx]) if (alive(w) && w.nacreRect && !same(w.getBounds(), w.nacreRect)) { place(w, w.nacreRect); send(w, 'scene', scene(w)); } }
+function holdPlaces() { for (const w of [W.bar, W.dock, W.overlay, W.hud, W.fx, W.capsule, W.widgets]) if (alive(w) && w.nacreRect && !same(w.getBounds(), w.nacreRect)) { place(w, w.nacreRect); send(w, 'scene', scene(w)); } }
 
 function layout() {
   const b = disp().bounds, cf = c();
@@ -132,6 +134,8 @@ function layout() {
   place(W.overlay, b);
   place(W.fx, b);
   place(W.hud, { x: b.x + Math.round(b.width / 2) - 170, y: b.y + (barOn() ? cf.bar.height : 0) + 10, width: 340, height: 90 });
+  place(W.capsule, { x: b.x + Math.round(b.width / 2) - 230, y: b.y, width: 460, height: 250 });
+  place(W.widgets, b);
   pushScene(); updateCover();
 }
 
@@ -141,7 +145,7 @@ async function apply() {
   const cf = c(), on = cf.enabled;
   registerShortcuts();
   if (!on) {
-    for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights']) destroy(n);
+    for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights', 'capsule', 'widgets', 'snap']) destroy(n);
     walls.forEach((w) => alive(w) && w.destroy()); walls = [];
     await native.try('reserve', { top: 0, bottom: 0 }); await native.try('iconsTop', { top: 0 }); await native.try('taskbar', { hide: false }); await native.try('winTap', { on: false });
     await native.try('refreshDesktop');
@@ -165,6 +169,16 @@ async function apply() {
   if (!cf.windows.genie) destroy('fx');
   if (cf.windows.lights && !alive(W.lights)) { W.lights = make('lights', 'lights.html', { focusable: false, width: 140, height: 32 }); top(W.lights); }
   if (!cf.windows.lights) destroy('lights');
+  if (cf.capsule.on && !alive(W.capsule)) { W.capsule = make('capsule', 'capsule.html', { focusable: false }); top(W.capsule); W.capsule.setIgnoreMouseEvents(true, { forward: true }); W.capsule.once('ready-to-show', () => { showInactive(W.capsule); syncCapsule(true); }); }
+  if (!cf.capsule.on) destroy('capsule');
+  const wd = cf.widgets.on && widgets.length > 0;
+  if (wd && !alive(W.widgets)) {
+    const w = (W.widgets = make('widgets', 'widgets.html', { focusable: false })); w.setIgnoreMouseEvents(true, { forward: true });
+    w.once('ready-to-show', () => { showInactive(w); native.try('widgetLayer', { hwnd: hwnd(w) }); });
+    // Après une saisie (note, tâche), les widgets retournent sous les fenêtres
+    w.on('blur', () => { if (alive(w) && w.isFocusable()) { w.setFocusable(false); native.try('widgetLayer', { hwnd: hwnd(w) }); } });
+  }
+  if (!wd) destroy('widgets');
   layout(); ignoreOwn();
   const sf = disp().scaleFactor, res = Math.round(dockReserve() * sf), pos = cf.dock.position;
   await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek });
@@ -321,7 +335,8 @@ function pushDock(force) { model = dockModel(); const j = JSON.stringify(model);
 let fresh = 0, seenAt = Date.now(), dlT;
 const downloads = () => app.getPath('downloads');
 async function countFresh() {
-  let n = 0; try { for (const e of await fs.promises.readdir(downloads(), { withFileTypes: true })) { if (e.name.startsWith('.') || /\.(crdownload|part|tmp|download|opdownload|ini)$/i.test(e.name)) continue; const t = await fs.promises.stat(path.join(downloads(), e.name)).catch(() => null); if (t && Math.max(t.birthtimeMs, t.ctimeMs) > seenAt) n++; } } catch { /* dossier absent */ }
+  let n = 0, last = '', newest = 0; try { for (const e of await fs.promises.readdir(downloads(), { withFileTypes: true })) { if (e.name.startsWith('.') || /\.(crdownload|part|tmp|download|opdownload|ini)$/i.test(e.name)) continue; const t = await fs.promises.stat(path.join(downloads(), e.name)).catch(() => null); if (t && Math.max(t.birthtimeMs, t.ctimeMs) > seenAt) { n++; if (t.ctimeMs > newest) { newest = t.ctimeMs; last = e.name; } } } } catch { /* dossier absent */ }
+  if (n > fresh) { say('downloads', { icon: 'download', text: 'Téléchargement terminé', sub: last }); note({ app: 'Téléchargements', icon: 'download', title: 'Téléchargement terminé', text: last, folder: 'downloads' }); }
   if (n !== fresh) { fresh = n; pushDock(); }
 }
 function watchDownloads() { try { fs.watch(downloads(), () => { clearTimeout(dlT); dlT = setTimeout(countFresh, 1200); }).on('error', () => {}); } catch { /* dossier absent */ } }
@@ -443,7 +458,7 @@ let pollT, holdAt = 0; const dwell = { bar: 0, dock: 0 };
 function wanted(n, p, b, full) {
   const k = c()[n], mode = k.hide, on = shown[n];
   if (full) return false;
-  if (mode === 'never' || overlay === 'launchpad') return true;
+  if (mode === 'never' || overlay === 'launchpad' || (overlay === 'start' && n === 'dock')) return true;
   if (on && overlay && VIEW_BAR.includes(overlay) && (overlay === 'menu' || overlayFrom === n)) return true;
   if (mode === 'smart' && !cover[n]) return true;
   if (!(p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height)) return (dwell[n] = 0, false);
@@ -457,8 +472,8 @@ function pollPointer() {
   clearTimeout(pollT); if (quitting) return; let next = 250;
   if (c().enabled && (alive(W.bar) || alive(W.dock))) {
     const full = !!(fg && fg.fullscreen), p = screen.getCursorScreenPoint(), b = disp().bounds;
-    for (const n of ['bar', 'dock']) if (c()[n].on && alive(W[n])) { const v = wanted(n, p, b, full); if (v !== shown[n]) { if (!v) dwell[n] = 0; setShown(n, v); } if (c()[n].hide === 'always' || cover[n]) next = 50; }
-    if (full) next = 250;
+    for (const n of ['bar', 'dock']) if (c()[n].on && alive(W[n])) { const v = drag && !full ? shown[n] : wanted(n, p, b, full); if (v !== shown[n]) { if (!v) dwell[n] = 0; setShown(n, v); } if (c()[n].hide === 'always' || cover[n]) next = 50; }
+    if (full) next = 250; syncCapsule();
     if (Date.now() - holdAt > 1000) { holdAt = Date.now(); holdPlaces(); }
   }
   pollT = setTimeout(pollPointer, next);
@@ -507,17 +522,109 @@ let netBusy = false;
 async function refreshNet() {
   if (netBusy || !c().enabled) return; netBusy = true;
   const s = await native.try('net', {}, 12000); netBusy = false; if (!s) return;
-  const j = JSON.stringify([status.link, status.wifi, status.bluetooth]); Object.assign(status, s);
+  const was = status.link, j = JSON.stringify([status.link, status.wifi, status.bluetooth]); Object.assign(status, s);
+  if (was && s.link && was.kind !== s.link.kind) say('network', s.link.kind === 'none' ? { icon: 'wifioff', text: 'Connexion perdue' } : { icon: s.link.kind === 'lan' ? 'wired' : 'wifi', text: s.link.name || 'Connecté', sub: 'Connecté' });
   if (j !== JSON.stringify([status.link, status.wifi, status.bluetooth])) broadcast('status', status);
 }
 async function refreshStatus() {
   refreshNet(); const s = await native.try('status'); if (!s) return;
   status = { ...status, ...s }; broadcast('status', status);
 }
-async function pushMedia() { const m = await native.try('media', {}); broadcast('media', m); return m; }
+/** Morceau en cours. La pochette n'est renvoyée aux pages que si elle change : seule la position avance. */
+let lastMedia = null, mediaKey = '';
+async function pushMedia() {
+  const m = await native.try('media', {}), k = m ? [m.title, m.artist, m.playing, m.dur, (m.art || '').length].join('|') : ''; lastMedia = m;
+  if (k !== mediaKey) { mediaKey = k; broadcast('media', m); } else if (m) for (const w of [W.capsule, W.widgets]) send(w, 'media-pos', m.pos);
+  return m;
+}
 
-let hudT;
+// ── Capsule ──
+let capShow = null;
+/** Au repos, la capsule suit la barre : elle s'efface devant une fenêtre. Un événement la fait toujours revenir. */
+function syncCapsule(force) {
+  if (!alive(W.capsule)) return; const full = !!(fg && fg.fullscreen), v = !full && (barOn() ? shown.bar : !cover.bar);
+  if (force || v !== capShow) { capShow = v; send(W.capsule, 'capsule', { show: v, full }); }
+}
+const say = (kind, d, ms) => { if (c().capsule[kind] !== false) hud(d, ms || 2600); };
+const timer = new Timer((v) => { for (const w of [W.capsule, W.widgets]) send(w, 'timer', v); }, (total) => { note({ app: 'Minuteur', icon: 'timer', title: 'Temps écoulé', text: Math.round(total / 60000) + ' min' }); hud({ icon: 'timer', text: 'Temps écoulé', sub: Math.round(total / 60000) + ' min', chime: true }, 7000); });
+let btSeen = null;
+async function watchBt() {
+  if (!alive(W.capsule) || !c().capsule.bluetooth || !(status.bluetooth && status.bluetooth.on)) return void (btSeen = null);
+  const l = await native.try('btList', {}, 9000); if (!l) return; const now = new Set(l.filter((d) => d.on).map((d) => d.name));
+  if (btSeen) { for (const n of now) if (!btSeen.has(n)) say('bluetooth', { icon: 'bluetooth', text: n, sub: 'Connecté' }); for (const n of btSeen) if (!now.has(n)) say('bluetooth', { icon: 'bluetooth', text: n, sub: 'Déconnecté' }); }
+  btSeen = now;
+}
+
+// ── Notifications : celles de Windows quand il l'autorise, et celles de Nacre ──
+let notes = [], winNotes = [], notesOk = null, seenNote = Date.now(), noteN = 0;
+function note(n) { notes.unshift({ ...n, id: 'n' + ++noteN, at: Date.now(), own: true }); notes = notes.slice(0, 30); pushNotes(); }
+const allNotes = () => [...notes, ...winNotes].sort((a, b) => b.at - a.at);
+function pushNotes() { const l = allNotes(), n = l.filter((x) => x.at > seenNote).length; if (status.notes !== n) { status.notes = n; broadcast('status', status); } send(W.overlay, 'notes', { ok: notesOk, list: l.map(withIcon) }); }
+const withIcon = (n) => { const a = n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()), i = a && iconReady.get(appRef(a)); return { ...n, pic: i ? i.a : null }; };
+async function readNotes() {
+  if (!c().enabled || notesOk === false) return; const r = await native.try('notifs', {}, 9000);
+  if (!r || !r.ok) { notesOk = false; return pushNotes(); }
+  notesOk = true; const k = r.list.map((x) => x.id).join(); if (k !== readNotes.k) { readNotes.k = k; winNotes = r.list; pushNotes(); }
+}
+
+// ── Widgets ──
+let widgets = [], widN = 0, widT; const widFile = () => path.join(app.getPath('userData'), 'widgets.json');
+let feeds;
+function loadWidgets() {
+  try { const l = JSON.parse(fs.readFileSync(widFile(), 'utf8')); if (Array.isArray(l)) { widgets = l.filter((x) => x && typeof x.type === 'string' && Number.isFinite(x.x) && Number.isFinite(x.y)); return; } } catch (e) { if (e.code !== 'ENOENT') { log('widgets', e.message); try { fs.copyFileSync(widFile(), widFile() + '.abime'); } catch { /* rien */ } return; } }
+  for (const [type, size] of [['heure', 'm'], ['calendrier', 's'], ['systeme', 's']]) addWidget(type, size, true);
+}
+function saveWidgets(quiet) { clearTimeout(widT); widT = setTimeout(() => { const t = widFile() + '.tmp'; try { fs.writeFileSync(t, JSON.stringify(widgets, null, 1)); fs.renameSync(t, widFile()); } catch (e) { log('widgets', e.message); } }, 300); if (!quiet) { send(W.widgets, 'widgets', widgets); send(W.settings, 'widgets', widgets); } }
+function addWidget(type, size, quiet) {
+  const b = disp().bounds, dockB = c().dock.on && c().dock.position === 'bottom' ? dockThick() + dockGap() : 0;
+  const it = { id: 'w' + Date.now().toString(36) + widN++, type: String(type), size: ['s', 'm', 'l'].includes(size) ? size : 's', data: {}, ...freeSpot(widgets, size, { w: b.width, h: b.height, top: c().bar.on ? c().bar.height : 0, bottom: dockB }) }; widgets.push(it); saveWidgets(quiet); return it;
+}
+
+// ── Dispositions : panneau affiché quand on glisse une fenêtre vers le haut de l'écran ──
+const SN = { w: 98, h: 58, gap: 12, pad: 13 }, snapSize = { width: SN.pad * 2 + LAYOUTS.length * SN.w + (LAYOUTS.length - 1) * SN.gap, height: SN.pad * 2 + SN.h };
+const snapBoxes = LAYOUTS.map((l, i) => l.map(([x, y, w, h]) => ({ x: SN.pad + i * (SN.w + SN.gap) + (x / 1000) * SN.w + 1.5, y: SN.pad + (y / 1000) * SN.h + 1.5, w: (w / 1000) * SN.w - 3, h: (h / 1000) * SN.h - 3 })));
+let drag = null, dragT;
+function startDrag(h) { if (!c().enabled || !c().windows.layouts || overlay) return; drag = { h, hot: null, open: false }; send(W.capsule, 'hold', true); clearInterval(dragT); dragT = setInterval(trackDrag, 33); if (!alive(W.snap)) { W.snap = make('snap', 'snap.html', { focusable: false }); top(W.snap); W.snap.setIgnoreMouseEvents(true); } }
+function trackDrag() {
+  if (!drag) return clearInterval(dragT); const b = disp().bounds, p = screen.getCursorScreenPoint(), o = { x: b.x + Math.round((b.width - snapSize.width) / 2), y: b.y + 34, ...snapSize };
+  const inTop = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + 26, near = p.x > o.x - 60 && p.x < o.x + o.width + 60 && p.y >= b.y && p.y < o.y + o.height + 46;
+  if (!drag.open && inTop) { drag.open = true; place(W.snap, o); send(W.snap, 'scene', scene(W.snap)); send(W.snap, 'snap', { boxes: snapBoxes, hot: null }); W.snap.showInactive(); W.snap.moveTop(); }
+  else if (drag.open && !near) { drag.open = false; drag.hot = null; send(W.snap, 'snap', null); setTimeout(() => (!drag || !drag.open) && alive(W.snap) && W.snap.hide(), 170); }
+  if (!drag.open) return; let hot = null; snapBoxes.forEach((l, i) => l.forEach((r, j) => { if (p.x - o.x >= r.x - 3 && p.x - o.x <= r.x + r.w + 3 && p.y - o.y >= r.y - 3 && p.y - o.y <= r.y + r.h + 3) hot = [i, j]; }));
+  if (String(hot) !== String(drag.hot)) { drag.hot = hot; send(W.snap, 'snap', { boxes: snapBoxes, hot }); }
+}
+async function endDrag(h) { const d = drag; drag = null; send(W.capsule, 'hold', false); clearInterval(dragT); if (alive(W.snap) && W.snap.isVisible()) { send(W.snap, 'snap', null); setTimeout(() => !drag && alive(W.snap) && W.snap.hide(), 170); } if (d && d.h === h && d.open && d.hot) { await sleep(70); await useLayout(h, d.hot[0], d.hot[1]); } }
+const fracOf = (i, j) => 'frac:' + LAYOUTS[i][j].join(',');
+const snapTo = (h, i, j) => onTarget('snap', { hwnd: h, zone: fracOf(i, j), gap: Math.round(c().windows.gap * disp().scaleFactor) });
+async function useLayout(h, i, j) {
+  if (!LAYOUTS[i] || !LAYOUTS[i][j] || !(await snapTo(h, i, j)) || !c().windows.assist) return;
+  const rest = LAYOUTS[i].map((_, k) => k).filter((k) => k !== j), others = wins.filter((w) => w.hwnd !== h); if (!rest.length || !others.length) return;
+  await sleep(260); openOverlay('fill', { layout: i, rest, wins: others.slice(0, 12).map((w) => { const it = model.items.find((x) => x.windows.some((y) => y.hwnd === w.hwnd)) || {}; return { hwnd: w.hwnd, title: w.title, icon: it.art || it.icon || null, glyph: it.glyph || (it.icon ? null : 'window') }; }) });
+}
+
+// ── Fichiers récents, pour le menu démarrer ──
+async function recents() {
+  if (native.mock) return [['Rapport de décembre.docx', 'C:\\Documents\\Rapport de décembre.docx'], ['Photo plage.jpg', 'C:\\Images\\Photo plage.jpg'], ['Budget 2027.xlsx', 'C:\\Documents\\Budget 2027.xlsx'], ['Notes.txt', 'C:\\Bureau\\Notes.txt']].map(([name, p]) => ({ name, path: p, dir: path.win32.dirname(p) }));
+  const out = [];
+  try {
+    const dir = app.getPath('recent'), l = []; for (const n of await fs.promises.readdir(dir)) if (/\.lnk$/i.test(n)) { const t = await fs.promises.stat(path.join(dir, n)).catch(() => null); if (t) l.push([n, t.mtimeMs]); }
+    for (const [n] of l.sort((a, b) => b[1] - a[1]).slice(0, 24)) {
+      let t; try { t = shell.readShortcutLink(path.join(dir, n)).target; } catch { continue; }
+      if (!t || /^\\\\/.test(t)) continue; const st = await fs.promises.stat(t).catch(() => null); if (!st || !st.isFile()) continue; // un partage réseau absent bloquerait la lecture
+      out.push({ name: path.basename(t), path: t, dir: path.dirname(t) }); if (out.length === 6) break;
+    }
+  } catch { /* historique désactivé dans Windows */ }
+  return out;
+}
+/** Applications du menu : les épinglées, ou à défaut celles du dock puis les plus utilisées. */
+function startPins() {
+  const k = c().start.pins; if (k) return k.map(appById).filter(Boolean); const o = []; const add = (a) => { if (a && !isHidden(a) && !o.includes(a)) o.push(a); };
+  (c().dock.pins || []).forEach((p) => add(appById(p.id))); Object.entries(uses).filter(([x]) => x.startsWith('app:')).sort((a, b) => b[1] - a[1]).forEach(([x]) => add(appById(x.slice(4)))); visibleApps().forEach((a) => o.length < 18 && add(a)); return o.slice(0, 18);
+}
+
+let hudT, volAt = 0;
 function hud(d, ms = 1500) {
+  if (c().general.hud && c().enabled && alive(W.capsule)) return void send(W.capsule, 'event', { ...d, ms: Math.max(ms, 1700) });
   if (!c().general.hud || !alive(W.hud)) return;
   send(W.hud, 'scene', scene(W.hud)); send(W.hud, 'hud', d); W.hud.showInactive(); W.hud.moveTop();
   clearTimeout(hudT); hudT = setTimeout(() => { send(W.hud, 'hud', null); hudT = setTimeout(() => alive(W.hud) && W.hud.hide(), 260); }, ms);
@@ -540,7 +647,10 @@ async function act(id, arg) {
   log('action', id);
   const target = fg && fg.app ? fg.hwnd : 0;
   switch (id) {
-    case 'spotlight': case 'control': case 'launchpad': case 'calendar': case 'sound': case 'network': case 'bluetooth': case 'battery': return openOverlay(id);
+    case 'spotlight': case 'control': case 'launchpad': case 'calendar': case 'layouts': case 'sound': case 'network': case 'bluetooth': case 'battery': return openOverlay(id);
+    case 'start': return openOverlay(c().start.style === 'full' ? 'launchpad' : 'start');
+    case 'widgets': closeOverlay(false); return openSettings('widgets');
+    case 'toggle-widgets': return setConfig({ widgets: { on: !c().widgets.on } });
     case 'restore-all': return restoreAll();
     case 'airplane': { const on = ['wifi', 'bluetooth'].some((k) => status[k] && status[k].on); for (const k of ['wifi', 'bluetooth']) if (status[k] && status[k].available) { const x = await native.try('radio', { kind: k, on: !on }); if (x) status[k] = x; } broadcast('status', status); return refreshNet(); }
     case 'settings': closeOverlay(false); return openSettings(arg);
@@ -589,7 +699,8 @@ async function act(id, arg) {
     case 'capture': closeOverlay(false); await sleep(200); return openUri('ms-screenclip:');
     case 'record': closeOverlay(true); await sleep(250); return native.try('keys', { combo: 'Win+Alt+R' });
     case 'project': closeOverlay(false); return exec('DisplaySwitch.exe', []);
-    case 'notifications': closeOverlay(false); await sleep(120); return native.try('keys', { combo: Number((process.getSystemVersion() || '').split('.')[2]) >= 22000 ? 'Win+N' : 'Win+A' });
+    case 'notifications': seenNote = Date.now(); openOverlay('notifs'); notesOk = null; readNotes().then(pushNotes); return;
+    case 'notifications-win': closeOverlay(false); await sleep(120); return native.try('keys', { combo: Number((process.getSystemVersion() || '').split('.')[2]) >= 22000 ? 'Win+N' : 'Win+A' });
     case 'trash-open': return exec('explorer.exe', ['shell:RecycleBinFolder']);
     case 'trash-empty': trash = (await native.try('emptyTrash', {}, 120000)) || trash; return pushDock();
     case 'lock': return native.try('lock');
@@ -696,7 +807,7 @@ async function files(q) {
 const MENU_KEYS = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', all: 'Ctrl+A', find: 'Ctrl+F', new: 'Ctrl+N', open: 'Ctrl+O', save: 'Ctrl+S', print: 'Ctrl+P', tab: 'Ctrl+T', closeTab: 'Ctrl+W', full: 'F11', newWindow: 'Ctrl+N', newFolder: 'Ctrl+Shift+N', selectAddress: 'Ctrl+L', back: 'Alt+Left', forward: 'Alt+Right', reopen: 'Ctrl+Shift+T', history: 'Ctrl+H', zoomReset: 'Ctrl+0', zoomIn: 'Ctrl+Plus', zoomOut: 'Ctrl+Minus', reload: 'F5' };
 const FOLDERS = { home: 'home', desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
 const api = {
-  boot: (_a, w) => ({ scene: scene(w), actions: ACTIONS, zones: ZONES, walls: WALLS, status, fg, model, shortcutState, version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
+  boot: (_a, w) => ({ scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
   set: (p) => { setConfig(p); return c(); },
   act: ({ id, arg }) => act(id, arg),
   'dock-click': ({ key, mod }) => clickItem(key, mod),
@@ -712,6 +823,25 @@ const api = {
   },
   menu: ({ items, x, y, up, side }, w) => { const b = w.getBounds(), d = disp().bounds; return openOverlay('menu', { items, x: x + b.x - d.x, y: y + b.y - d.y, up, side, force: true }); },
   popover: ({ view, data }, w) => { const b = w.getBounds(), d = disp().bounds, k = data || {}; return openOverlay(view, { ...k, x: (k.x || 0) + b.x - d.x, up: w === W.dock }); },
+  feed: ({ kind, arg }) => feeds.get(kind, arg),
+  timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
+  widgets: () => widgets,
+  'widget-add': ({ type, size }) => { const it = addWidget(type, size); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; },
+  'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y', 'size']) if (k in p) it[k] = p[k]; if (p.data) it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
+  'widget-del': (id) => { widgets = widgets.filter((x) => x.id !== id); saveWidgets(); if (!widgets.length) apply(); },
+  'widget-photo': async (id) => { const f = await api['pick-file']('photo'); if (f) api['widget-set']({ id, patch: { data: { url: pathToFileURL(f).href } } }); return !!f; },
+  'widget-edit': (id) => { send(W.widgets, 'widget-edit', id); },
+  'widgets-mouse': (v) => { if (alive(W.widgets) && !W.widgets.isFocused()) W.widgets.setIgnoreMouseEvents(!v, { forward: true }); },
+  'widgets-type': (on) => { const w = W.widgets; if (!alive(w)) return; if (on) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); },
+  'capsule-mouse': (v) => { if (alive(W.capsule)) W.capsule.setIgnoreMouseEvents(!v, { forward: true }); },
+  'capsule-boot': () => ({ media: lastMedia, timer: timer.view() }),
+  notes: () => ({ ok: notesOk, list: allNotes().map(withIcon) }),
+  'note-clear': async (id) => { if (!id) { notes = []; winNotes = []; await native.try('notifClear', { id: 0 }); } else if (String(id).startsWith('n')) notes = notes.filter((x) => x.id !== id); else { winNotes = winNotes.filter((x) => x.id !== id); await native.try('notifClear', { id }); } pushNotes(); },
+  'note-open': (n) => { const a = n && n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()); closeOverlay(false); if (n && n.folder) return api.folder(n.folder); if (a) { const w = wins.find((x) => matches(a, x)); return w ? activate(w) : launch(a); } },
+  start: async () => ({ pins: startPins().map(appView), recents: c().start.recents ? await recents() : [], user: require('os').userInfo().username }),
+  'start-pin': ({ id, on }) => { const l = startPins().map((a) => a.id).filter((x) => x !== id); setConfig({ start: { pins: on ? [...l, id].slice(0, 24) : l } }); },
+  layout: async ({ i, j }) => { const h = fg && fg.app ? fg.hwnd : 0; await closeOverlay(false); if (h) return useLayout(h, i, j); hud({ icon: 'window', text: 'Aucune fenêtre active' }); },
+  fill: ({ hwnd: h, layout: i, cell }) => snapTo(h, i, cell),
   'wifi-list': async (scan) => { try { return await native.call('wifiList', { scan: !!scan }, 12000); } catch (e) { return { err: /localisation/.test(e.message) ? 'localisation' : /sans-carte/.test(e.message) ? 'carte' : 'autre' }; } },
   'wifi-connect': async ({ ssid, key }) => { const r = await native.try('wifiConnect', { ssid, key }, 25000); refreshNet(); return r || 'refus'; },
   'wifi-disconnect': async () => { const r = await native.try('wifiDisconnect'); setTimeout(refreshNet, 800); return r; },
@@ -738,16 +868,16 @@ const api = {
   'app-hide': ({ id, on }) => { const k = c().apps, a = appById(id); if (!a) return; const drop = (l) => l.filter((x) => x !== id); setConfig({ apps: { hidden: on ? [...drop(k.hidden), id] : drop(k.hidden), shown: on || !filter.kind(a) ? drop(k.shown) : [...drop(k.shown), id] } }); broadcast('apps', apps.length); },
   launch: async (id) => { await closeOverlay(false); launch(appById(id)); },
   status: async () => { await refreshStatus(); return status; },
-  media: async (cmd) => { const m = await native.try('media', { cmd }); if (cmd) setTimeout(pushMedia, 350); return m; },
-  volume: (v) => { status.volume = { v, mute: false }; return native.try('volume', { v }); },
+  media: async (cmd) => { const m = await native.try('media', { cmd }); if (cmd) { setTimeout(pushMedia, 350); setTimeout(pushMedia, 1200); } return m; },
+  volume: (v) => { volAt = Date.now(); status.volume = { v, mute: false }; return native.try('volume', { v }); },
   brightness: (v) => { status.brightness = v; return native.try('brightness', { v }); },
   radio: async ({ kind, on }) => { const r = await native.try('radio', { kind, on }); if (r) status[kind] = r; broadcast('status', status); setTimeout(refreshNet, 2500); return r; },
   outputs: () => native.try('outputs'), 'set-output': (id) => native.try('setOutput', { id }),
   fx: (ev) => fxWait[ev] && fxWait[ev](),
   lights: (k) => { if (fg) act({ min: 'win-min', max: 'win-max', close: 'win-close' }[k]); },
   'pick-file': async (kind) => {
-    const f = { wall: [{ name: 'Images et vidéos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif', 'mp4', 'webm', 'mkv', 'mov'] }], app: [{ name: 'Applications', extensions: ['exe', 'lnk', 'bat'] }] }[kind];
-    const r = await dialog.showOpenDialog(W.settings, { properties: [kind === 'folder' ? 'openDirectory' : 'openFile'], filters: f }); return r.canceled ? null : r.filePaths[0];
+    const f = { photo: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] }], wall: [{ name: 'Images et vidéos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif', 'mp4', 'webm', 'mkv', 'mov'] }], app: [{ name: 'Applications', extensions: ['exe', 'lnk', 'bat'] }] }[kind];
+    const o = { properties: [kind === 'folder' ? 'openDirectory' : 'openFile'], filters: f }, r = await (alive(W.settings) ? dialog.showOpenDialog(W.settings, o) : dialog.showOpenDialog(o)); return r.canceled ? null : r.filePaths[0];
   },
   'record-keys': (on) => { suspended = on; registerShortcuts(); },
   'test-keys': (k) => { if (!k) return false; const mine = c().shortcuts.some((s) => s.keys === k); if (mine) return true; try { const a = toAccel(k); if (globalShortcut.isRegistered(a)) return false; const ok = globalShortcut.register(a, () => {}); if (ok) globalShortcut.unregister(a); return ok; } catch { return false; } },
@@ -784,20 +914,22 @@ app.whenReady().then(async () => {
   try { uses = JSON.parse(fs.readFileSync(usesFile(), 'utf8')); } catch { uses = {}; }
   fs.rm(path.join(app.getPath('userData'), 'icones'), { recursive: true, force: true }, () => {}); // caches des versions précédentes
   fs.rm(path.join(app.getPath('userData'), 'icones-2'), { recursive: true, force: true }, () => {});
+  feeds = new Feeds((u, o) => require('electron').net.fetch(u, o), (l) => log('données', l)); loadWidgets();
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
   native.on('dead', () => dialog.showErrorBox('Nacre', 'Le moteur natif ne démarre pas. Vérifie que ton antivirus n’a pas bloqué NacreHost.exe, puis relance Nacre.'));
   native.on('windows', (l) => { wins = l || []; for (const h of shots.keys()) if (!wins.some((w) => w.hwnd === h)) shots.delete(h); fitNew(); updateCover(); pushDock(); });
   const onFg = (f) => {
     const was = fg && fg.fullscreen, cov = fg && fg.max; if (f && !(alive(W.settings) && f.hwnd === hwnd(W.settings))) fg = f; else if (f) fg = { ...f, caption: null };
-    broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen) || cov !== (fg && fg.max)) { pushScene(); for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else showInactive(w); } }
+    syncCapsule(); broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen) || cov !== (fg && fg.max)) { pushScene(); for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else showInactive(w); } }
     updateCover(); pushDock(); placeLights();
   };
   native.on('foreground', onFg);
   native.on('moving', () => alive(W.lights) && W.lights.hide());
-  native.on('volume', (v) => { status.volume = { v: v.v, mute: v.mute }; broadcast('status', status); });
+  native.on('volume', (v) => { status.volume = { v: v.v, mute: v.mute }; broadcast('status', status); if (!v.first && !overlay && c().capsule.volume && alive(W.capsule) && Date.now() - volAt > 1200) hud({ icon: v.mute ? 'mute' : 'volume', value: v.mute ? 0 : v.v }); });
+  native.on('dragStart', startDrag); native.on('dragEnd', endDrag);
   native.on('winTap', () => { const m = c().general.winTap; if (m !== 'none') act(m); });
-  native.on('explorerRestarted', () => { wallJob = wallJob.then(() => sleep(1500)).then(() => doWalls(true)).catch(() => {}); });
+  native.on('explorerRestarted', () => { if (alive(W.widgets)) destroy('widgets'); setTimeout(() => apply().catch(() => {}), 2500); wallJob = wallJob.then(() => sleep(1500)).then(() => doWalls(true)).catch(() => {}); });
   let first = true;
   native.on('ready', async () => {
     ignoreOwn();
@@ -819,12 +951,12 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', relayout);
   setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
-  setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media)) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
-  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads();
+  setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media) || (alive(W.capsule) && c().capsule.media) || (alive(W.widgets) && widgets.some((x) => x.type === 'musique'))) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
+  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000);
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover }) });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), startDrag, endDrag, timer, note, say, hud });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault(); quitting = true;

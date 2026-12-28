@@ -1,0 +1,68 @@
+'use strict';
+// Données des widgets. Rien n'est demandé sur Internet tant qu'aucun widget n'en a besoin,
+// et seule la ville choisie par l'utilisateur est transmise (jamais sa position).
+const os = require('os');
+const fs = require('fs');
+
+const COINS = { BTC: 'bitcoin', ETH: 'ethereum', SOL: 'solana', BNB: 'binancecoin', XRP: 'ripple', ADA: 'cardano', DOGE: 'dogecoin', TRX: 'tron', TON: 'the-open-network', LTC: 'litecoin', DOT: 'polkadot', AVAX: 'avalanche-2', LINK: 'chainlink', USDT: 'tether', USDC: 'usd-coin' };
+const codes = (s, max = 6) => [...new Set(String(s || '').toUpperCase().match(/[A-Z]{3,5}/g) || [])].slice(0, max);
+
+class Feeds {
+  constructor(fetcher, log = () => {}) { this.fetch = fetcher; this.log = log; this.cache = new Map(); this.cpu = null; }
+  async json(url) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
+    try { const r = await this.fetch(url, { signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
+  }
+  /** Garde une valeur `ms` millisecondes. En cas de panne, l'ancienne valeur reste affichée. */
+  async keep(key, ms, make) {
+    const e = this.cache.get(key), now = Date.now();
+    if (e && (e.busy || now < e.until)) return e.busy ? e.busy : e.v;
+    const busy = make().then((v) => { this.cache.set(key, { v, until: Date.now() + ms }); return v; }, (err) => { this.log(key.split(':')[0] + ' : ' + err.message); const v = e && e.v && !e.v.err ? { ...e.v, old: true } : { err: 'réseau' }; this.cache.set(key, { v, until: Date.now() + 60000 }); return v; });
+    this.cache.set(key, { ...(e || {}), busy }); if (this.cache.size > 60) this.cache.delete(this.cache.keys().next().value); return busy;
+  }
+  async get(kind, arg) {
+    switch (kind) {
+      case 'weather': return arg ? this.keep('weather:' + arg, 20 * 60000, () => this.weather(String(arg).slice(0, 60))) : null;
+      case 'fx': return this.keep('fx', 6 * 3600000, async () => { const d = await this.json('https://open.er-api.com/v6/latest/EUR'); if (d.result !== 'success') throw new Error('taux'); return { rates: d.rates, at: d.time_last_update_unix * 1000 }; });
+      case 'crypto': { const ids = codes(arg).map((c) => COINS[c]).filter(Boolean); return ids.length ? this.keep('crypto:' + ids, 3 * 60000, async () => { const d = await this.json(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids.join(',')}&sparkline=true&price_change_percentage=24h`); return { list: d.map((x) => ({ code: x.symbol.toUpperCase(), name: x.name, price: x.current_price, ch: x.price_change_percentage_24h, spark: ((x.sparkline_in_7d || {}).price || []).filter((_, i, a) => i % Math.ceil(a.length / 28) === 0) })) }; }) : { list: [] }; }
+      case 'sys': return this.sys();
+      default: return null;
+    }
+  }
+  async weather(city) {
+    const g = await this.json(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=fr`); const p = g.results && g.results[0]; if (!p) return { err: 'ville' };
+    const d = await this.json(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude.toFixed(2)}&longitude=${p.longitude.toFixed(2)}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=6&timezone=auto`), c = d.current, y = d.daily;
+    return { city: p.name, t: Math.round(c.temperature_2m), feel: Math.round(c.apparent_temperature), hum: c.relative_humidity_2m, wind: Math.round(c.wind_speed_10m), code: c.weather_code, day: !!c.is_day, days: y.time.map((x, i) => ({ d: x, code: y.weather_code[i], hi: Math.round(y.temperature_2m_max[i]), lo: Math.round(y.temperature_2m_min[i]) })) };
+  }
+  async sys() {
+    const t = os.cpus().reduce((a, c) => { const s = Object.values(c.times).reduce((x, y) => x + y, 0); return [a[0] + s, a[1] + c.times.idle]; }, [0, 0]), p = this.cpu; this.cpu = t;
+    const cpu = p && t[0] > p[0] ? Math.round(100 * (1 - (t[1] - p[1]) / (t[0] - p[0]))) : 0, total = os.totalmem(), free = os.freemem(); let disk = null;
+    try { const s = await fs.promises.statfs(process.platform === 'win32' ? (process.env.SystemDrive || 'C:') + '\\' : '/'); disk = { total: s.blocks * s.bsize, used: (s.blocks - s.bfree) * s.bsize }; } catch { /* disque illisible */ }
+    return { cpu: Math.max(0, Math.min(100, cpu)), mem: Math.round(100 * (1 - free / total)), memUsed: total - free, memTotal: total, disk, up: os.uptime() };
+  }
+}
+
+/** Minuteur unique, partagé par la capsule et les widgets. */
+class Timer {
+  constructor(change, end) { this.change = change; this.onEnd = end; this.s = { state: 'off', total: 0, left: 0, end: 0 }; }
+  view() { return { ...this.s, left: this.s.state === 'run' ? Math.max(0, this.s.end - Date.now()) : this.s.left }; }
+  set(s) { this.s = { ...this.s, ...s }; clearTimeout(this.t); if (this.s.state === 'run') this.t = setTimeout(() => { const total = this.s.total; this.set({ state: 'off', left: 0 }); this.onEnd(total); }, Math.max(0, this.s.end - Date.now())); this.change(this.view()); }
+  op(o, min) {
+    const v = this.view();
+    if (o === 'start') { const ms = Math.max(1, Math.min(600, +min || 5)) * 60000; this.set({ state: 'run', total: ms, left: ms, end: Date.now() + ms }); }
+    else if (o === 'pause' && v.state === 'run') this.set({ state: 'pause', left: v.left });
+    else if (o === 'resume' && v.state === 'pause') this.set({ state: 'run', end: Date.now() + v.left });
+    else if (o === 'add' && v.state !== 'off') { const d = (+min || 1) * 60000; this.set(v.state === 'run' ? { end: this.s.end + d, total: v.total + d } : { left: v.left + d, total: v.total + d }); }
+    else if (o === 'stop') this.set({ state: 'off', left: 0, total: 0 });
+    return this.view();
+  }
+}
+
+/** Première place libre pour un widget, en colonnes depuis la droite de l'écran. */
+function freeSpot(items, size, area) {
+  const B = { s: [158, 158], m: [330, 158], l: [330, 330] }, [w, h] = B[size] || B.s, G = 14, box = (i) => { const [a, b] = B[i.size] || B.s; return { x: i.x, y: i.y, w: a, h: b }; };
+  const hit = (x, y) => items.some((i) => { const b = box(i); return x < b.x + b.w + G - 1 && x + w + G - 1 > b.x && y < b.y + b.h + G - 1 && y + h + G - 1 > b.y; });
+  for (let x = area.w - 20 - w; x >= 120; x -= 172) for (let y = area.top + 18; y + h <= area.h - area.bottom - 12; y += 172) if (!hit(x, y)) return { x, y };
+  return { x: Math.round((area.w - w) / 2), y: Math.round((area.h - h) / 2) };
+}
+module.exports = { Feeds, Timer, freeSpot, codes, COINS };

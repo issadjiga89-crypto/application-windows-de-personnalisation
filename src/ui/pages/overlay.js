@@ -1,6 +1,7 @@
 import { $, api, on, start, store } from '../lib/page.js';
 import { icon, art, esc } from '../lib/icons.js';
 import { control } from './control.js';
+import * as panels from './panels.js';
 const stage = $('#stage'); const state = { status: {}, media: null }; let view = null, top = 30, bottom = 0, cleanup = null;
 const { glass: G, boot } = await start(); state.status = boot.status || {};
 const cfg = () => store.scene.config;
@@ -39,6 +40,9 @@ const VIEWS = {
     const v = el(`<div class="view"><div id="cc" class="${d.up ? 'up' : ''}" style="${at(d, 324)}"></div></div>`), k = control(v, $('#cc', v), { pane, state, G }); VIEWS.redraw = k.draw; cleanup = () => { VIEWS.redraw = null; k.stop(); }; return v;
   },
   sound: (d) => VIEWS.control(d, 'sound'), network: (d) => VIEWS.control(d, 'wifi'), bluetooth: (d) => VIEWS.control(d, 'bluetooth'), battery: (d) => VIEWS.control(d, 'battery'),
+  start() { const v = panels.start({ bottom, G, hook: (f) => { VIEWS.apps = f; } }); cleanup = () => { VIEWS.apps = null; }; return v; },
+  notifs(d) { const v = panels.notifs({ style: at(d, 350), G, state, hookNotes: (f) => { VIEWS.notes = f; } }); cleanup = () => { VIEWS.notes = null; }; return v; },
+  layouts: () => panels.layouts({ top }), fill: (data) => panels.fill({ data, G }),
   calendar(d = {}) {
     const v = el(`<div class="view"><div id="cal" data-glass="soft" style="${at(d, 292)}"></div></div>`), c = $('#cal', v), now = new Date(); let y = now.getFullYear(), m = now.getMonth();
     const draw = () => {
@@ -60,7 +64,8 @@ const VIEWS = {
 };
 function clear() { if (cleanup) cleanup(); cleanup = null; stage.innerHTML = ''; }
 on('open', async (o) => { clear(); view = o.view; top = o.top; bottom = o.bottom || 0; document.body.classList.toggle('plein', o.view === 'launchpad'); stage.classList.remove('closing'); G.on = true; if (!o.was) await G.setShot(o.shot); if (view !== o.view) return; clear(); stage.append(VIEWS[o.view](o.data || {})); G.dirty = true; G.settle(); });
-on('apps', () => { if (view === 'launchpad' && VIEWS.apps) VIEWS.apps(); });
+on('apps', () => { if (VIEWS.apps) VIEWS.apps(); });
+on('notes', (d) => { VIEWS.notes && VIEWS.notes(d); });
 on('close', () => { view = null; stage.classList.add('closing'); G.kick(200); setTimeout(() => { if (!view) { clear(); document.body.classList.remove('plein'); G.dirty = true; } }, 135); });
 on('status', (s) => { state.status = s; VIEWS.redraw && VIEWS.redraw(); }); on('media', (m) => { state.media = m; VIEWS.redraw && VIEWS.redraw(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') api('close'); });

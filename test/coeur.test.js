@@ -29,8 +29,8 @@ test('applications : outils sensibles et accessoires masqués, le reste visible'
 });
 test('mise à jour depuis la 1.0 : choix gardés, anciens défauts corrigés', () => {
   const o = merge(DEFAULTS, upgrade({ enabled: true, wallpaper: { id: 'horizon', quality: 0.75 }, dock: { icons: 'glass', autohide: false, size: 61, gap: 8 }, bar: { height: 30 } }));
-  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 3, 'blue', 'classic']);
-  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 3, dock: { icons: 'color' } }).dock.icons, 'color');
+  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 4, 'blue', 'classic']);
+  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 4, dock: { icons: 'color' } }).dock.icons, 'color');
 });
 test('icônes : chaque dessin devient une tuile pleine', () => {
   const S = 128, paint = (f) => { const m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = f(x, y); if (c) m.d.set([...c, 255], at(m, x, y)); } return m; }, near = (x, y, r) => Math.hypot(x - 64, y - 64) < r, px = (m, x, y) => [...m.d.slice(at(m, x, y), at(m, x, y) + 4)];
@@ -53,4 +53,22 @@ test('mise à jour depuis la 1.1 : verre bleuté proposé, réglage personnel re
 test('icônes : logo en relief, plaque translucide retirée', () => {
   const S = 128, m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = x > 24 && x < 104 && y > 24 && y < 104; m.d.set(i ? [0, 110, 240, 255] : [200, 210, 230, 70], at(m, x, y)); }
   const r = compose(m, { name: 'F' }); assert.ok(r.art && r.art.w === T); const c = at(r.art, T / 2, 8); assert.ok(r.art.d[c + 3] > 200 && r.art.d[c + 2] > 200, 'le carré plein occupe toute la tuile');
+});
+
+const { Feeds, Timer, freeSpot, codes } = require('../src/main/feeds');
+test('mise à jour vers la 1.3 : touche Windows et raccourcis ajoutés sans écraser', () => {
+  const o = upgrade({ v: 3, general: { winTap: 'none' }, shortcuts: [{ id: 'a', keys: 'Ctrl+Alt+F', action: 'dark', arg: '' }] });
+  assert.equal(o.general.winTap, 'start'); assert.deepEqual(o.shortcuts.map((x) => x.action), ['dark', 'notifications']); assert.equal(upgrade({ v: 3, general: { winTap: 'control' } }).general.winTap, 'control');
+});
+test('données : cache, panne et ville inconnue', async () => {
+  let n = 0, ok = true; const f = new Feeds(async (u) => { n++; if (!ok) throw new Error('hors ligne'); return { ok: true, json: async () => (/geocoding/.test(u) ? { results: /Nulle/.test(u) ? undefined : [{ name: 'Paris', latitude: 48.85, longitude: 2.35 }] } : /er-api/.test(u) ? { result: 'success', rates: { EUR: 1, XOF: 655.957 }, time_last_update_unix: 1 } : { current: { temperature_2m: 21.4, apparent_temperature: 20, relative_humidity_2m: 50, wind_speed_10m: 9, weather_code: 3, is_day: 1 }, daily: { time: ['2026-12-28'], weather_code: [3], temperature_2m_max: [22.6], temperature_2m_min: [12] } }) }; });
+  const w = await f.get('weather', 'Paris'); assert.equal(w.t, 21); assert.equal(w.days[0].hi, 23); await f.get('weather', 'Paris'); assert.equal(n, 2, 'la seconde lecture vient du cache');
+  assert.equal((await f.get('weather', 'Nulle part')).err, 'ville'); assert.equal((await f.get('fx')).rates.XOF, 655.957);
+  ok = false; assert.equal((await f.get('crypto', 'BTC')).err, 'réseau'); f.cache.get('fx').until = 0; const old = await f.get('fx'); assert.equal(old.rates.EUR, 1); assert.ok(old.old, 'ancienne valeur gardée en cas de panne');
+  const s = await f.get('sys'); assert.ok(s.mem > 0 && s.mem <= 100 && s.disk.total > 0); assert.deepEqual(codes('eur, usd usd;xof'), ['EUR', 'USD', 'XOF']);
+});
+test('minuteur et place des widgets', async () => {
+  let end = 0; const t = new Timer(() => {}, () => end++); t.op('start', 1); assert.equal(t.view().state, 'run'); t.op('pause'); const l = t.view().left; assert.ok(l > 59000 && l <= 60000); t.op('add', 1); assert.ok(t.view().left > 119000); t.op('resume'); t.set({ end: Date.now() + 20 }); await new Promise((r) => setTimeout(r, 60)); assert.equal(end, 1); assert.equal(t.view().state, 'off');
+  const area = { w: 1366, h: 768, top: 28, bottom: 78 }, l2 = []; for (let i = 0; i < 6; i++) { const size = ['s', 'm', 'l'][i % 3]; l2.push({ size, ...freeSpot(l2, size, area) }); }
+  const B = { s: [158, 158], m: [330, 158], l: [330, 330] }; for (let i = 0; i < l2.length; i++) for (let j = 0; j < i; j++) { const a = l2[i], b = l2[j]; assert.ok(a.x >= b.x + B[b.size][0] || b.x >= a.x + B[a.size][0] || a.y >= b.y + B[b.size][1] || b.y >= a.y + B[a.size][1], `chevauchement ${i}/${j}`); }
 });

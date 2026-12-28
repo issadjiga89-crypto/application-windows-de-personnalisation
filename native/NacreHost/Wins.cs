@@ -40,6 +40,7 @@ static class Wins
             if (all.ToString() != places) { places = all.ToString(); if (!restTimer.Enabled) restTimer.Start(); }
             var spot = Spot(lastFg); if (spot != seen) { seen = spot; if (!settleTimer.Enabled) settleTimer.Start(); } };
         watch.Start();
+        dragTimer = new Timer { Interval = 60 }; dragTimer.Tick += (s, e) => WatchDrag(); dragTimer.Start();
         proc = OnEvent;
         N.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, proc, 0, 0, 0);  // premier plan
         N.SetWinEventHook(0x000A, 0x000B, IntPtr.Zero, proc, 0, 0, 0);  // déplacement
@@ -49,6 +50,26 @@ static class Wins
         N.SetWinEventHook(0x8017, 0x8018, IntPtr.Zero, proc, 0, 0, 0);  // bureaux virtuels
     }
 
+    // ── Fenêtre tenue à la souris ──
+    static IntPtr dragged, pressed; static N.RECT grip; static Timer dragTimer;
+    /// Vrai si la souris tient la barre de titre (et non un bord, qui sert à redimensionner).
+    static void Grab(IntPtr h)
+    {
+        if (dragged != IntPtr.Zero || !IsApp(h) || (N.GetAsyncKeyState(1) & 0x8000) == 0) return;
+        var c = Cursor.Position; var f = Frame(h);
+        if (c.Y <= f.T + 5 || c.Y >= f.T + 90 || c.X <= f.L + 6 || c.X >= f.R - 6) return;
+        dragged = h; Program.Emit("dragStart", h.ToInt64());
+    }
+    static void Drop() { if (dragged == IntPtr.Zero) return; var h = dragged; dragged = pressed = IntPtr.Zero; Program.Emit("dragEnd", h.ToInt64()); }
+    /// Seconde détection, sans événement de Windows : la fenêtre active suit la souris sans changer de taille.
+    static void WatchDrag()
+    {
+        bool down = (N.GetAsyncKeyState(1) & 0x8000) != 0;
+        if (!down) { Drop(); pressed = IntPtr.Zero; return; }
+        if (dragged != IntPtr.Zero) return; var h = N.GetForegroundWindow(); if (h == IntPtr.Zero || ignored.Contains(h.ToInt64())) return;
+        var f = Frame(h); if (pressed != h) { pressed = h; grip = f; return; }
+        if (f.W == grip.W && f.H == grip.H && Math.Abs(f.L - grip.L) + Math.Abs(f.T - grip.T) > 12) Grab(h);
+    }
     static Timer restTimer; static string seen = "", places = "";
     /// Position et état d'une fenêtre, pour repérer un changement passé sans événement.
     static string Spot(IntPtr h) { if (h == IntPtr.Zero) return ""; var f = Frame(h); return h + "|" + f.L + "|" + f.T + "|" + f.W + "|" + f.H + "|" + N.IsIconic(h) + N.IsZoomed(h); }
@@ -62,6 +83,10 @@ static class Wins
             if (!moving) { moving = true; Program.Emit("moving", h.ToInt64()); }
             settleTimer.Stop(); settleTimer.Start();
             return;
+        }
+        if (ev == 0x000A || ev == 0x000B)
+        {
+            if (ev == 0x000A) Grab(h); else if (h == dragged) Drop();
         }
         if (ev == 0x0003)
         {
@@ -302,7 +327,11 @@ static class Wins
             case "third3": x = 2 / 3.0; y = 0; w = 1 / 3.0; hh = 1; break;
             case "almost": x = .06; y = .05; w = .88; hh = .9; break;
             case "center": x = (1 - fr.W / (double)wa.W) / 2; y = (1 - fr.H / (double)wa.H) / 2; w = fr.W / (double)wa.W; hh = fr.H / (double)wa.H; gap = 0; break;
-            default: return false;
+            default:
+                // « frac:x,y,l,h » en millièmes de l'écran : une case d'une disposition
+                var p = zone != null && zone.StartsWith("frac:") ? zone.Substring(5).Split(',') : new string[0]; if (p.Length != 4) return false;
+                var q = new double[4]; for (int i = 0; i < 4; i++) { if (!int.TryParse(p[i], out var v) || v < 0 || v > 1000) return false; q[i] = v / 1000.0; }
+                x = q[0]; y = q[1]; w = q[2]; hh = q[3]; if (w < .05 || hh < .05) return false; break;
         }
         double g = gap / 2.0;
         double L = wa.L + g + x * (wa.W - gap) + g, T = wa.T + g + y * (wa.H - gap) + g;

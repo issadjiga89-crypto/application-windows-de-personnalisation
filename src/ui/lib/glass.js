@@ -31,7 +31,8 @@ void main(){
  * position, taille, arrondi et opacité sont relus à chaque image, les animations CSS suivent donc d'elles-mêmes.
  */
 export class Glass {
-  constructor(canvas, { host = document.body, wallpaper = false, map } = {}) {
+  constructor(canvas, { host = document.body, wallpaper = false, map, cap = 0 } = {}) {
+    this.cap = cap; // images par seconde maximum : les widgets n'ont pas besoin de plus
     this.cv = canvas; this.host = host; this.full = wallpaper; this.map = map; this.dirty = true; this.on = true; this.last = 0;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; document.documentElement.classList.remove('verre'); });
     canvas.addEventListener('webglcontextrestored', () => this.init());
@@ -66,8 +67,8 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
   loop(now) {
     requestAnimationFrame(this.loop);
     const s = this.scene; if (!this.gl || !s || !this.on) return;
-    const w = s.config.wallpaper, moving = now < (this.until || 0), live = !this.shot && this.wall.live && !s.hidden && w.speed > 0;
-    const fps = moving ? 60 : s.eco ? Math.min(12, w.fps) : w.fps;
+    const w = s.config.wallpaper, moving = now < (this.until || 0), live = !this.shot && this.wall.live && !s.hidden && w.speed > 0 && !(this.cap && s.covered);
+    const fps = moving ? (this.cap ? 30 : 60) : this.cap ? (s.eco ? 1 : this.cap) : s.eco ? Math.min(12, w.fps) : w.fps;
     if (!this.dirty && !moving && !live) return;
     if (!this.dirty && now - this.last < 1000 / fps - 3) return;
     this.last = now; this.dirty = false; this.render();
@@ -96,7 +97,7 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     if (!els.length && !this.full) { gl.clear(gl.COLOR_BUFFER_BIT); return; }
     if (els.length) document.documentElement.classList.add('verre');
     // 1. Le fond, rendu avec une marge pour que la réfraction ait de la matière au-delà des bords
-    const pad = 40, q = (this.shot ? 1 : Math.max(0.5, s.config.wallpaper.quality)) * Math.min(dpr, 1.5), tw = Math.max(8, Math.round((W + pad * 2) * q)), th = Math.max(8, Math.round((H + pad * 2) * q));
+    const pad = 40, q = (this.shot ? 1 : this.cap ? 0.5 : Math.max(0.5, s.config.wallpaper.quality)) * Math.min(dpr, 1.5), tw = Math.max(8, Math.round((W + pad * 2) * q)), th = Math.max(8, Math.round((H + pad * 2) * q));
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
     if (tw !== this.tw || th !== this.th || this.wasShot !== !!this.shot || this.shotNew) {
       this.tw = tw; this.th = th; this.wasShot = !!this.shot; this.shotNew = false;

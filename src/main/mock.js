@@ -26,6 +26,7 @@ module.exports = (host) => {
       case 'net': return { link: st.wifi.on ? { kind: 'wifi', name: 'Maison', bars: 3, internet: true } : { kind: 'none', internet: false }, wifi: { ...st.wifi }, bluetooth: { ...st.bluetooth } };
       case 'wifiList': return [['Maison', 88, 1, 1, 1], ['Bureau 5G', 71, 1, 0, 1], ['Café du port', 52, 0, 0, 0], ['Livebox-A3F0', 34, 1, 0, 0], ['Entreprise', 20, 1, 0, 0]].map(([ssid, signal, secure, on, known]) => ({ ssid, signal, secure: !!secure, on: !!on && st.wifi.on, known: !!known, easy: ssid !== 'Entreprise' }));
       case 'wifiConnect': return a.ssid === 'Livebox-A3F0' && !a.key ? 'cle' : 'ok';
+      case 'notifs': return { ok: true, list: [{ id: 11, app: 'WhatsApp', aumid: 'app.WhatsApp', title: 'Awa', text: 'Tu viens ce soir ?', at: Date.now() - 4 * 60000 }, { id: 12, app: 'Outlook', aumid: 'app.Outlook', title: 'Facture de décembre', text: 'Votre facture est disponible.\nMerci de votre confiance.', at: Date.now() - 3 * 3600000 }] };
       case 'btList': return [{ name: 'Casque sans fil', on: true }, { name: 'Manette', on: false }, { name: 'Souris MX', on: false }];
       case 'power': return pw; case 'powerSet': pw[a.k] = a.v; return pw; case 'powerMode': pw.mode = a.mode; return pw;
       case 'restoreAll': { const n = wins.filter((w) => w.min).length; wins = wins.map((w) => ({ ...w, min: false })); host.emit('windows', wins); return n; }

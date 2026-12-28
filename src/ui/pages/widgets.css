@@ -1,0 +1,2 @@
+#gl { z-index: 0; } #wl { position: absolute; inset: 0; z-index: 1; } .wd { animation: born .4s var(--out); } @keyframes born { from { opacity: 0; transform: scale(.9); } } .wd.drag { z-index: 5; } .wd.old .w-x:first-of-type { opacity: .6; }
+#gx, #gy { position: absolute; background: var(--accent); opacity: 0; z-index: 4; pointer-events: none; } #gx { width: 1px; top: 0; bottom: 0; } #gy { height: 1px; left: 0; right: 0; } #gx.on, #gy.on { opacity: .7; }
