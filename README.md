@@ -3,7 +3,7 @@
 Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, recherche, centre de contrôle, fonds d'écran vivants, animations de fenêtres et raccourcis clavier.
 
 ## Utiliser
-Lance `Nacre-Installation-1.2.1.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+Lance `Nacre-Installation-1.2.2.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
 | Par défaut | Action |
 |---|---|
