@@ -51,12 +51,14 @@ static class Input
         return N.SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(N.INPUT))) == l.Count;
     }
 
-    // Appui bref et isolé sur la touche Windows. Installé uniquement si l'option est activée ;
+    // Appui bref et isolé sur la touche Windows, et Win + X. Installé uniquement si l'une des options est activée ;
     // aucune touche n'est enregistrée ni transmise.
-    static IntPtr hook; static N.HookProc proc; static bool alone;
-    public static bool WinTap(bool on)
+    static IntPtr hook; static N.HookProc proc; static bool alone, wantTap, wantX, ateX;
+    static void Neutral() => N.SendInput(2, new[] { K(0xE8, false), K(0xE8, true) }, Marshal.SizeOf(typeof(N.INPUT)));
+    public static bool WinKeys(bool tap, bool x)
     {
-        if (!on) { if (hook != IntPtr.Zero) N.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; return true; }
+        wantTap = tap; wantX = x;
+        if (!tap && !x) { if (hook != IntPtr.Zero) N.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; return true; }
         if (hook != IntPtr.Zero) return true;
         proc = (code, w, lp) =>
         {
@@ -66,14 +68,20 @@ static class Input
                 if (k.extra != Mark)
                 {
                     bool win = k.vkCode == 0x5B || k.vkCode == 0x5C, up = ((int)w & 1) == 1;
-                    if (win && !up) alone = alone || !Held(); 
+                    if (k.vkCode == 0x58 && wantX)
+                    {
+                        // La touche X est retenue pour que le menu de Windows ne s'ouvre pas en plus
+                        if (up) { if (ateX) { ateX = false; return (IntPtr)1; } }
+                        else if (ateX) return (IntPtr)1;
+                        else if ((N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && !Held()) { alone = false; ateX = true; Neutral(); Program.Emit("winX", null); return (IntPtr)1; }
+                    }
+                    if (win && !up) alone = alone || !Held();
                     else if (!win) alone = false;
                     else if (alone)
                     {
                         alone = false;
                         // Une touche neutre empêche l'ouverture du menu Démarrer
-                        N.SendInput(2, new[] { K(0xE8, false), K(0xE8, true) }, Marshal.SizeOf(typeof(N.INPUT)));
-                        Program.Emit("winTap", null);
+                        if (wantTap) { Neutral(); Program.Emit("winTap", null); }
                     }
                 }
             }

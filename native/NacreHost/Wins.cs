@@ -111,7 +111,9 @@ static class Wins
         return N.Text(h).Length > 0;
     }
 
-    static string Exe(uint pid)
+    static readonly object exeLock = new object();
+    public static string Exe(uint pid) { lock (exeLock) return ExeCore(pid); }
+    static string ExeCore(uint pid)
     {
         if (exeCache.TryGetValue(pid, out var s)) return s;
         var p = N.OpenProcess(0x1000, false, pid);

@@ -31,7 +31,7 @@ const VIEWS = {
   },
   menu(d) {
     const v = el('<div class="view"></div>'), m = el('<div class="menu" data-glass="soft" role="menu"></div>');
-    d.items.forEach((i) => { if (!i) return m.append(document.createElement('hr')); const b = el(`<button role="menuitem"><span>${i.check ? '✓ ' : ''}${esc(i.t)}</span>${i.hint ? `<small>${esc(i.hint)}</small>` : ''}</button>`); b.onclick = async () => { if (i.key) return api('menu-key', i.key); if (i.folder) return api('folder', i.folder); await api('close', true); if (i.act) api('act', { id: i.act[0], arg: i.act[1] }); if (i.call) api(i.call[0], i.call[1]); }; m.append(b); });
+    d.items.forEach((i) => { if (!i) return m.append(document.createElement('hr')); const b = el(`<button role="menuitem"><span>${i.check ? '✓ ' : ''}${esc(i.t)}</span>${i.hint ? `<small>${esc(i.hint)}</small>` : i.sub ? icon('chevron', 14, 2) : ''}</button>`); b.onclick = async () => { if (i.sub) return api('menu', { items: i.sub, x: d.x, y: d.y, up: d.up, side: d.side }); if (i.key) return api('menu-key', i.key); if (i.folder) return api('folder', i.folder); await api('close', true); if (i.act) api('act', { id: i.act[0], arg: i.act[1] }); if (i.call) api(i.call[0], i.call[1]); }; m.append(b); });
     v.append(m); requestAnimationFrame(() => { const w = m.offsetWidth, h = m.offsetHeight; let x = d.side === 'center' ? d.x - w / 2 : d.side === 'end' ? d.x - w : d.x, y = d.up ? d.y - h : d.y; m.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; m.style.top = Math.max(4, Math.min(innerHeight - h - 8, y)) + 'px'; m.style.transformOrigin = d.up ? '50% 100%' : '20% 0'; G.kick(350); });
     const key = (e) => { const b = [...m.querySelectorAll('button')]; let i = b.findIndex((x) => x.classList.contains('sel')); if (e.key === 'ArrowDown') i++; else if (e.key === 'ArrowUp') i--; else if (e.key === 'Enter' && b[i]) return b[i].click(); else return; b.forEach((x) => x.classList.remove('sel')); b[(i + b.length) % b.length].classList.add('sel'); }; addEventListener('keydown', key); cleanup = () => removeEventListener('keydown', key);
     return v;
@@ -42,6 +42,7 @@ const VIEWS = {
   sound: (d) => VIEWS.control(d, 'sound'), network: (d) => VIEWS.control(d, 'wifi'), bluetooth: (d) => VIEWS.control(d, 'bluetooth'), battery: (d) => VIEWS.control(d, 'battery'),
   start() { const v = panels.start({ bottom, G, hook: (f) => { VIEWS.apps = f; } }); cleanup = () => { VIEWS.apps = null; }; return v; },
   notifs(d) { const v = panels.notifs({ style: at(d, 350), G, state, hookNotes: (f) => { VIEWS.notes = f; } }); cleanup = () => { VIEWS.notes = null; }; return v; },
+  tray: (d) => panels.tray({ style: at(d, 330), G }),
   layouts: () => panels.layouts({ top }), fill: (data) => panels.fill({ data, G }),
   calendar(d = {}) {
     const v = el(`<div class="view"><div id="cal" data-glass="soft" style="${at(d, 292)}"></div></div>`), c = $('#cal', v), now = new Date(); let y = now.getFullYear(), m = now.getMonth();

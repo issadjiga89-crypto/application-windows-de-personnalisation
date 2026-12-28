@@ -19,6 +19,8 @@ const ACTIONS = [
   { id: 'lock-image', label: 'Mettre ce fond sur l’écran de verrouillage', group: 'Nacre', icon: 'lock' },
   { id: 'wallpaper-next', label: 'Fond d’écran suivant', group: 'Nacre', icon: 'image' },
   { id: 'wallpaper-set', label: 'Choisir un fond d’écran', group: 'Nacre', icon: 'image', arg: 'wallpaper' },
+  { id: 'tray', label: 'Icônes cachées de Windows', group: 'Nacre', icon: 'chevronu' },
+  { id: 'winx', label: 'Menu système (Win + X)', group: 'Nacre', icon: 'start' },
   { id: 'taskbar-peek', label: 'Montrer la barre des tâches Windows (10 s)', group: 'Nacre', icon: 'bar' },
   { id: 'app', label: 'Lancer une application', group: 'Ouvrir', icon: 'rocket', arg: 'app' },
   { id: 'open', label: 'Ouvrir un fichier ou un dossier', group: 'Ouvrir', icon: 'folder', arg: 'path' },

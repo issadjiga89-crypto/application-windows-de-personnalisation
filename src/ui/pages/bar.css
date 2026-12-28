@@ -12,4 +12,6 @@ button:hover { background: var(--fill); } button.on { background: var(--fill2); 
 #bar.pose { text-shadow: none; }
 /* Voile très léger : le texte reste lisible quand une zone vive du fond passe derrière */
 #bar.claire:not(.pose)::before, #bar.sombre:not(.pose)::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgba(0,0,0,.42), rgba(0,0,0,.2)); } #bar.sombre:not(.pose)::before { background: linear-gradient(rgba(255,255,255,.4), rgba(255,255,255,.18)); }
-.bell { position: relative; } .bell.new::after { content: ''; position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: #ff4b4b; }
+.bell { position: relative; } .bell em { font: 700 10px/15px Hanken; min-width: 15px; padding: 0 4px; border-radius: 8px; background: #ff4b4b; color: #fff; text-align: center; margin-left: -4px; text-shadow: none; } .tr img { width: 16px; height: 16px; object-fit: contain; } #right .tr { padding: 0 5px; } #right .chev { padding: 0 4px; }
+/* Dock compact : deux pastilles de verre flottantes */
+.float #bar { padding: 5px 9px 4px; background: none; text-shadow: none; height: calc(var(--h) + 9px); } .float #left, .float #right { border-radius: calc(var(--h) / 2); padding: 0 5px; } .float button { border-radius: calc(var(--h) / 2); }

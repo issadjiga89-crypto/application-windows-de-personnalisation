@@ -15,11 +15,12 @@ const DEFAULTS = {
     on: true, layout: 'classic', position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 6, spacing: 6,
     icons: 'glass', hide: 'smart', labels: true, showApps: true, showRunning: true, showTrash: true, showFolders: true, pins: null
   },
-  bar: { on: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true },
+  bar: { on: true, link: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true },
   glass: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff' },
   start: { style: 'panel', pins: null, recents: true },
-  capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true },
+  capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true, notes: true },
   widgets: { on: true, style: 'glass' },
+  tray: { pins: [], direct: false },
   veille: { on: true, delay: 5, lock: false, media: true, weather: true, lockImage: false },
   apps: { hidden: [], shown: [] },
   windows: { fit: true, layouts: true, assist: true, lights: false, genie: true, gap: 10, speed: 1 },
@@ -40,7 +41,7 @@ const DEFAULTS = {
     { id: 's12', keys: 'Ctrl+Alt+N', action: 'notifications', arg: '' },
     { id: 's13', keys: 'Ctrl+Alt+V', action: 'veille', arg: '' }
   ],
-  general: { autostart: false, taskbar: 'hide', hud: true, winTap: 'start', nightStrength: 50 }
+  general: { autostart: false, taskbar: 'hide', hud: true, winTap: 'start', winX: true, nightStrength: 50 }
 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);

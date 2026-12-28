@@ -39,6 +39,19 @@ export function notifs({ style, G, state, hookNotes }) {
   hookNotes((x) => { d = x; draw(); }); draw(); api('notes').then((x) => { d = x; draw(); }); return v;
 }
 
+/** Icônes cachées de Windows : clic, double clic et clic droit arrivent au programme. */
+export function tray({ style, G }) {
+  const v = el(`<div class="view"><div id="ty" data-glass="soft" style="${style}"></div></div>`), c = $('#ty', v); let d = null, pin = false, t = null;
+  const draw = () => { c.innerHTML = `<header><h2>${pin ? 'Choisis jusqu’à 6 icônes' : 'Icônes de Windows'}</h2><button data-p>${pin ? 'Terminé' : 'Épingler'}</button></header><div class="tg">${d ? d.list.map((x, i) => `<button data-i="${i}" class="${pin && d.pins.includes(x.key) ? 'on' : ''}" title="${esc(x.tip)}">${x.img ? `<img src="${esc(x.img)}" alt="">` : `<i>${esc(x.name[0])}</i>`}<span>${esc(x.name)}</span></button>`).join('') : ''}</div>${!d ? '<p class="none">Lecture…</p>' : d.list.length ? '' : `<p class="none">${d.old ? 'Windows 11 ne laisse pas lire ces icônes.' : 'Aucune icône pour le moment.'}</p>`}<footer><button data-w>Montrer la barre des tâches</button></footer>`; G.kick(250); };
+  const go = (e, how) => { const b = e.target.closest('[data-i]'); if (!b) return; const x = d.list[+b.dataset.i]; api('tray-click', { hwnd: x.hwnd, uid: x.uid, how }); };
+  c.onclick = async (e) => {
+    if (e.target.closest('[data-p]')) { pin = !pin; return draw(); } if (e.target.closest('[data-w]')) { await api('close', false); return api('act', { id: 'taskbar-peek', arg: 20000 }); }
+    if (pin) { const b = e.target.closest('[data-i]'); if (!b) return; const k = d.list[+b.dataset.i].key, on = !d.pins.includes(k); d.pins = on ? [...d.pins, k].slice(-6) : d.pins.filter((y) => y !== k); draw(); return api('tray-pin', { key: k, on }); }
+    clearTimeout(t); if (e.detail > 1) return go(e, 'double'); const f = { target: e.target }; t = setTimeout(() => go(f, 'left'), 230); // laisse le temps d'un double clic
+  };
+  c.oncontextmenu = (e) => { e.preventDefault(); if (!pin) go(e, 'right'); }; draw(); api('tray').then((x) => { d = x; draw(); }); return v;
+}
+
 /** Choix d'un emplacement au clavier ou à la souris. */
 export function layouts({ top }) {
   const v = el(`<div class="view"><div id="ly" data-glass="soft" style="top:${top + 16}px"><h2>Où placer la fenêtre ?</h2><div>${LAY().map((l, i) => `<span>${l.map(([x, y, w, h], j) => `<button data-i="${i}" data-j="${j}" aria-label="Disposition ${i + 1}, case ${j + 1}" style="left:${x / 10}%;top:${y / 10}%;width:${w / 10}%;height:${h / 10}%"><i></i></button>`).join('')}</span>`).join('')}</div></div></div>`);

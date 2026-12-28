@@ -85,3 +85,10 @@ test('fonds : chaque entrée a sa catégorie, cinq couleurs valides et son dessi
   for (const w of W) { assert.ok(w.cat && new RegExp(`^  ${w.id}: \``, 'm').test(sh), w.id); for (const [n, p] of w.palettes) assert.ok(p.length === 5 && p.every((c) => /^#[0-9a-f]{6}$/.test(c)), w.id + ' ' + n); }
   for (const p of require('../src/ui/photos/photos.json')) assert.ok(p.id && p.name && p.cat && p.by && p.src && fs.existsSync(path.join(__dirname, '../src/ui/photos', p.id + '.jpg')), p.id);
 });
+
+test('icônes de Windows : doublons écartés, clés stables', () => {
+  const { clean, winx, taskbar, OPEN } = require('../src/main/tray'), T = (exe, tip, x = {}) => ({ hwnd: 1, uid: 1, pid: 5, exe: 'C:\\P\\' + exe + '.exe', cls: 'k', tip, img: 'data:,', ...x });
+  const l = clean([T('OneDrive', 'OneDrive\nÀ jour'), T('Steam', ''), T('explorer', 'Haut-parleurs (Realtek) : 46%'), T('explorer', '72% disponibles'), T('explorer', 'Retirer le périphérique en toute sécurité', { cls: 'S', uid: 9 }), T('OneDrive', 'Travail'), T('moi', 'x', { pid: 77 }), T('Outil', 'Outil', { img: null })], 77);
+  assert.deepEqual(l.map((x) => [x.key, x.name]), [['onedrive', 'OneDrive'], ['steam', 'Steam'], ['win:S:9', 'Retirer le périphérique en toute sécurité'], ['onedrive#2', 'Travail'], ['outil', 'Outil']]);
+  const flat = (m) => m.flatMap((i) => (!i ? [] : i.sub ? flat(i.sub) : [i])); for (const i of flat([...winx(), ...taskbar(true)])) { assert.ok(i.t && i.act, JSON.stringify(i)); if (i.act[0] === 'open-win') assert.ok(OPEN[i.act[1]]); }
+});

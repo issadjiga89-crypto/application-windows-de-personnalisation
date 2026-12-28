@@ -1,13 +1,15 @@
 import { $, api, on, start, store } from '../lib/page.js';
-import { icon, art, esc } from '../lib/icons.js';
+import { icon, art, LOGO, esc } from '../lib/icons.js';
+import { C, setModel, appName, MENUS, shownMenus } from '../lib/menus.js';
 import { net, btOn, volIcon, batHtml, battery } from '../lib/status.js';
-const wrap = $('#wrap'), dock = $('#dock'), start0 = $('#start'), folders = $('#folders'), stat = $('#stat'), clockEl = $('#clock'), tip = $('#tip'), els = new Map(); let model, G, shown = true, ptr = null, over = false, sizes = new Map(), raf = 0, drag = null, rt, hot = null, status = {}, bat = null, S0 = 50, rest = null;
+const wrap = $('#wrap'), dock = $('#dock'), start0 = $('#start'), folders = $('#folders'), stat = $('#stat'), clockEl = $('#clock'), appm = $('#appm'), tip = $('#tip'), els = new Map(); let model, G, shown = true, ptr = null, over = false, sizes = new Map(), raf = 0, drag = null, rt, hot = null, status = {}, bat = null, S0 = 50, rest = null;
 const dims = () => store.scene.dims || { layout: 'classic', s: cfg().size, t: cfg().size + 22, gap: cfg().gap }, lay = () => dims().layout;
 const cfg = () => store.scene.config.dock, vert = () => cfg().position !== 'bottom';
+const merged = () => store.scene.barMode === 'dock'; let openV = null;
 const { boot, glass } = await start({
   scene: (s) => { const k = s.config.dock, b = document.body; b.className = `dock ${k.position} l-${lay()} ${k.icons} ${shown ? '' : 'away'}`; const st = document.documentElement.style; st.setProperty('--gap', dims().gap + 'px'); st.setProperty('--sp', k.spacing + 'px'); if (model && G) { surfaces(); info(); render(); } kick(); }
 });
-G = glass; model = boot.model; status = boot.status || {}; surfaces(); info(); render();
+G = glass; model = boot.model; setModel(model); C.fg = boot.fg; status = boot.status || {}; surfaces(); info(); render();
 function list() {
   const k = cfg(), l = [], isl = lay() === 'islands', full = lay() === 'full', fo = []; const pins = model.items.filter((i) => i.pinned), run = model.items.filter((i) => !i.pinned);
   const APPS = { key: '@apps', name: 'Applications', glyph: 'apps' }, TRASH = { key: '@trash', name: 'Corbeille', glyph: 'trash', full: model.trash && model.trash.count > 0 };
@@ -36,7 +38,7 @@ function render() {
 function zone() { if (!over || !rest) rest = { w: wrap.offsetWidth, h: wrap.offsetHeight }; const { w, h } = rest; return vert() ? { x: 0, y: (innerHeight - h) / 2, w, h } : { x: (innerWidth - w) / 2, y: 0, w, h }; }
 /** Taille des icônes : celle des réglages, ou moins si tout ne tient pas dans l'écran. */
 function size(items) {
-  const n = items.filter((i) => !i.sep).length, sp = cfg().spacing, fixed = (vert() ? 0 : stat.offsetWidth + clockEl.offsetWidth) + 130 + items.filter((i) => i.sep).length * (7 + sp), room = (vert() ? innerHeight : innerWidth) - fixed;
+  const n = items.filter((i) => !i.sep).length, sp = cfg().spacing, fixed = (vert() ? 0 : stat.offsetWidth + clockEl.offsetWidth + appm.offsetWidth) + 130 + items.filter((i) => i.sep).length * (7 + sp), room = (vert() ? innerHeight : innerWidth) - fixed;
   S0 = Math.max(22, Math.min(dims().s, Math.floor(room / Math.max(1, n) - sp))); document.documentElement.style.setProperty('--s', S0 + 'px');
 }
 /** Une plaque de verre par bloc, ou une seule sur toute la largeur. */
@@ -44,11 +46,12 @@ function surfaces() {
   const l = lay(), full = l === 'full', extra = (l === 'islands' || full) && !vert();
   if (full) wrap.dataset.glass = 'bar'; else delete wrap.dataset.glass;
   for (const b of wrap.children) if (full) delete b.dataset.glass; else b.dataset.glass = 'panel';
-  stat.hidden = clockEl.hidden = !extra;
+  stat.hidden = clockEl.hidden = !extra; appm.hidden = !merged();
 }
 function info() {
+  if (!appm.hidden) { const a = `<button data-mm="logo" aria-label="Menu Nacre">${LOGO(18)}</button><button data-mm="app" title="Menus de l’application"><span>${esc(appName())}</span>${icon('chevronu', 13, 2.2)}</button>`; if (appm.h !== a) { appm.h = a; appm.innerHTML = a; G && (G.dirty = true); } }
   if (stat.hidden) return; const n = net(status);
-  const h = `<button data-o="network" title="${esc(n.t)}">${icon(n.i, 17)}</button>${btOn(status) ? `<button data-o="bluetooth" title="Bluetooth activé">${icon('bluetooth', 16)}</button>` : ''}<button data-o="sound" title="Son">${icon(volIcon(status), 17)}</button>${bat ? `<button data-o="battery" title="Batterie : ${Math.round(bat.level * 100)} %">${batHtml(bat)}</button>` : ''}<button data-o="control" title="Centre de contrôle">${icon('control', 17)}</button>`;
+  const h = `${merged() ? (status.tray || []).map((t, i) => `<button class="tr" data-tr="${i}" title="${esc(t.tip)}">${t.img ? `<img src="${esc(t.img)}" alt="">` : `<b>${esc(t.name[0])}</b>`}</button>`).join('') + `<button data-o="tray" title="Icônes cachées">${icon('chevronu', 15, 2)}</button>` : ''}<button data-o="network" title="${esc(n.t)}">${icon(n.i, 17)}</button>${btOn(status) ? `<button data-o="bluetooth" title="Bluetooth activé">${icon('bluetooth', 16)}</button>` : ''}<button data-o="sound" title="Son">${icon(volIcon(status), 17)}</button>${bat ? `<button data-o="battery" title="Batterie : ${Math.round(bat.level * 100)} %">${batHtml(bat)}</button>` : ''}<button data-o="control" title="Centre de contrôle">${icon('control', 17)}</button>${merged() ? `<button data-o="notifs" title="Notifications" class="bell">${icon('bell', 17)}${status.notes ? `<em>${status.notes > 9 ? '9+' : status.notes}</em>` : ''}</button>` : ''}`;
   if (stat.h !== h) { stat.h = h; stat.innerHTML = h; G && (G.dirty = true); }
   const d = new Date(), k = store.scene.config.bar, c = `<b>${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', hour12: !k.h24 })}</b><small>${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}</small>`; if (clockEl.h !== c) { clockEl.h = c; clockEl.innerHTML = c; }
 }
@@ -99,7 +102,9 @@ addEventListener('mouseup', (e) => {
 });
 addEventListener('auxclick', (e) => { const t = e.target.closest('.it'); if (t && e.button === 1 && t.it.windows) api('dock-click', { key: t.it.key, mod: { newWindow: true } }); });
 addEventListener('contextmenu', (e) => {
-  e.preventDefault(); if (e.target.closest('#stat, #clock')) return; const t = e.target.closest('.it'), A = (id, arg) => ({ act: [id, arg] }); let m;
+  e.preventDefault(); { const x = e.target.closest('[data-tr]'); if (x) { const y = status.tray[+x.dataset.tr]; return api('tray-click', { hwnd: y.hwnd, uid: y.uid, how: 'right' }); } } const Y = wrap.getBoundingClientRect().y - 10;
+  if (cfg().position === 'bottom') { const a = e.target.closest('.it'), lg = e.target.closest('[data-mm=logo]'); if (lg || (a && a.it.key === '@apps')) { const q = (lg || a).getBoundingClientRect(); return api('ctx', { kind: 'winx', x: q.x + q.width / 2, y: Y, up: true, side: q.x < 120 ? 'start' : 'center' }); } if (!a) return api('ctx', { kind: 'taskbar', x: e.clientX, y: Y, up: true, side: 'center' }); }
+  const t = e.target.closest('.it'), A = (id, arg) => ({ act: [id, arg] }); let m;
   if (!t || t.it.key === '@apps') m = [{ t: 'Réglages du dock…', ...A('settings', 'dock') }, { t: 'Fond d’écran suivant', ...A('wallpaper-next') }, { t: 'Masquer le dock', ...A('toggle-dock') }];
   else if (t.it.key.startsWith('@f-')) m = [{ t: 'Ouvrir', call: ['folder', t.it.key.slice(3)] }, { t: 'Réglages du dock…', ...A('settings', 'dock') }];
   else if (t.it.key === '@trash') m = [{ t: 'Ouvrir la corbeille', ...A('trash-open') }, { t: 'Vider la corbeille…', ...A('trash-empty') }];
@@ -107,9 +112,14 @@ addEventListener('contextmenu', (e) => {
   const r = (t || dock).getBoundingClientRect(), p = cfg().position;
   api('menu', p === 'bottom' ? { items: m, x: r.x + r.width / 2, y: wrap.getBoundingClientRect().y - 10, up: true, side: 'center' } : { items: m, x: p === 'left' ? r.right + 16 : r.x - 16, y: r.y, side: p === 'left' ? 'start' : 'end' });
 });
-for (const b of [stat, clockEl]) b.addEventListener('mousedown', (e) => { const t = b === clockEl ? clockEl : e.target.closest('button'); if (!t || e.button) return; const r = t.getBoundingClientRect(); api('popover', { view: b === clockEl ? 'calendar' : t.dataset.o, data: { x: r.left + r.width / 2 } }); });
-on('status', (s) => { status = s; info(); }); battery((b) => { bat = b; info(); render(); }); setInterval(info, 1000);
-on('dock', (m) => { model = m; if (!drag) render(); });
+for (const b of [stat, clockEl]) b.addEventListener('mousedown', (e) => { const t = b === clockEl ? clockEl : e.target.closest('button'); if (!t || e.button) return; if (t.dataset.tr) { const y = status.tray[+t.dataset.tr]; return api('tray-click', { hwnd: y.hwnd, uid: y.uid, how: 'left' }); } if (t.dataset.o === 'notifs') return api('act', { id: 'notifications' }); const r = t.getBoundingClientRect(); api('popover', { view: b === clockEl ? 'calendar' : t.dataset.o, data: { x: r.left + r.width / 2 } }); });
+appm.addEventListener('mousedown', (e) => {
+  const t = e.target.closest('button'); if (!t || e.button) return; if (openV === 'menu') return api('close'); const r = t.getBoundingClientRect(), items = t.dataset.mm === 'logo' ? MENUS.logo() : [...shownMenus().map((m) => ({ t: m, sub: MENUS[m]() })), ...(C.fg && C.fg.app ? [0, ...MENUS.app()] : [])];
+  api('menu', { items, x: r.x, y: wrap.getBoundingClientRect().y - 10, up: true, side: 'start' });
+});
+on('fg', (f) => { C.fg = f; info(); }); on('overlay', (v) => { openV = v; document.querySelectorAll('#stat [data-o]').forEach((b) => b.classList.toggle('on', b.dataset.o === v)); });
+on('status', (s) => { status = s; info(); render(); }); battery((b) => { bat = b; info(); render(); }); setInterval(info, 1000);
+on('dock', (m) => { model = m; setModel(m); info(); if (!drag) render(); });
 on('shown', async ({ v, shot }) => {
   shown = v; if (!v) setOver(false); if (v && shot) document.documentElement.classList.remove('verre'); // fond opaque jusqu'à la première image du verre
   if (v) await G.setShot(shot); if (shown !== v) return;

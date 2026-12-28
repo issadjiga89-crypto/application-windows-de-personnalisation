@@ -113,7 +113,11 @@ static class Program
         Bg["capture"] = a => Desktop.Capture(I(a, "x"), I(a, "y"), I(a, "w"), I(a, "h"), I(a, "div", 2));
         Fast["keys"] = a => Input.Keys(S(a, "combo"));
         Fast["type"] = a => Input.Type(S(a, "text"));
-        Fast["winTap"] = a => Input.WinTap(B(a, "on"));
+        Fast["winTap"] = a => Input.WinKeys(B(a, "on"), B(a, "x"));
+        Bg["tray"] = a => Tray.List();
+        Bg["trayClick"] = a => Tray.Click((long)Convert.ToDouble(a["hwnd"]), (long)Convert.ToDouble(a["uid"]), S(a, "how"), B(a, "direct"));
+        Bg["shell"] = a => Shell.Do(S(a, "what"));
+        Bg["open"] = a => Shell.Open(S(a, "file"), S(a, "args"), B(a, "admin"));
 
         Fast["taskbar"] = a => Desktop.Taskbar(B(a, "hide"));
         Fast["reserve"] = a => Desktop.Reserve(I(a, "top"), I(a, "bottom"), I(a, "left"), I(a, "right"));
