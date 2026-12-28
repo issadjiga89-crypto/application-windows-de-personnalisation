@@ -15,6 +15,8 @@ const ACTIONS = [
   { id: 'toggle-bar', label: 'Afficher ou masquer la barre de menus', group: 'Nacre', icon: 'bar' },
   { id: 'widgets', label: 'Boutique de widgets', group: 'Nacre', icon: 'widgets' },
   { id: 'toggle-widgets', label: 'Afficher ou masquer les widgets', group: 'Nacre', icon: 'widgets' },
+  { id: 'veille', label: 'Lancer l’écran de veille', group: 'Nacre', icon: 'moon' },
+  { id: 'lock-image', label: 'Mettre ce fond sur l’écran de verrouillage', group: 'Nacre', icon: 'lock' },
   { id: 'wallpaper-next', label: 'Fond d’écran suivant', group: 'Nacre', icon: 'image' },
   { id: 'wallpaper-set', label: 'Choisir un fond d’écran', group: 'Nacre', icon: 'image', arg: 'wallpaper' },
   { id: 'taskbar-peek', label: 'Montrer la barre des tâches Windows (10 s)', group: 'Nacre', icon: 'bar' },

@@ -14,6 +14,8 @@ const { Worker } = require('worker_threads');
 const { Feeds, Timer, freeSpot } = require('./feeds');
 const WALLS = require('../ui/lib/walls.json');
 const LAYOUTS = require('../ui/lib/layouts.json');
+const PHOTOS = require('../ui/photos/photos.json');
+const { Library } = require('./library');
 
 const WIN = process.platform === 'win32';
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -104,6 +106,9 @@ function ignoreOwn() {
 function destroy(name) { if (alive(W[name])) W[name].destroy(); delete W[name]; }
 const top = (w) => w.setAlwaysOnTop(true, 'screen-saver');
 
+/** Une photo fournie avec Nacre s'écrit « photo:identifiant » ; sinon c'est un fichier du PC. */
+const wallUrl = (f) => { if (!f) return ''; const p = /^photo:([\w-]+)$/.exec(f), x = p && PHOTOS.find((y) => y.id === p[1]); return x ? pathToFileURL(path.join(__dirname, '../ui/photos', x.id + '.jpg')).href : p ? '' : pathToFileURL(f).href; };
+
 /** Ce dont chaque page a besoin pour dessiner le même fond, à la même seconde, à la bonne place. */
 function scene(w) {
   const d = w && w.nacreDisplay ? w.nacreDisplay : disp();
@@ -111,7 +116,7 @@ function scene(w) {
   return {
     config: c(), dims: dockDims(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
     eco: batterySaver && c().wallpaper.pauseBattery, hidden: !!(fg && fg.fullscreen), covered: !!(fg && fg.max && !fg.desktop),
-    fileUrl: c().wallpaper.file ? pathToFileURL(c().wallpaper.file).href : '', dark: nativeTheme.shouldUseDarkColors
+    fileUrl: wallUrl(c().wallpaper.file), dark: nativeTheme.shouldUseDarkColors
   };
 }
 const pushScene = () => all().forEach((w) => send(w, 'scene', scene(w)));
@@ -633,8 +638,10 @@ function hud(d, ms = 1500) {
 // ───────────────────────── Actions ─────────────────────────
 const label = (id) => (ACTIONS.find((a) => a.id === id) || {}).label;
 async function nextWallpaper() {
-  const i = WALLS.findIndex((w) => w.id === c().wallpaper.id), w = WALLS[c().wallpaper.kind === 'shader' ? (i + 1) % WALLS.length : 0];
-  setConfig({ wallpaper: { kind: 'shader', id: w.id, palette: null } }); hud({ icon: 'image', text: w.name });
+  const k = c().wallpaper, all = [...WALLS.map((w) => ({ name: w.name, cat: w.cat, set: { kind: 'shader', id: w.id, palette: null } })), ...PHOTOS.map((p) => ({ name: p.name, cat: p.cat, set: { kind: 'file', file: 'photo:' + p.id } })), ...library.list().map((m) => ({ name: m.name, cat: m.cat, mine: true, set: { kind: 'file', file: m.file } }))];
+  const l = all.filter((x) => !k.rotateCat || (k.rotateCat === '@mine' ? x.mine : x.cat === k.rotateCat)), pool = l.length ? l : all;
+  const i = pool.findIndex((x) => x.set.kind === k.kind && (k.kind === 'shader' ? x.set.id === k.id : x.set.file === k.file)), w = pool[(i + 1) % pool.length];
+  setConfig({ wallpaper: w.set }); hud({ icon: 'image', text: w.name, sub: w.cat });
 }
 async function confirmPower(text, detail) {
   const r = await dialog.showMessageBox({ type: 'question', buttons: [text, 'Annuler'], defaultId: 1, cancelId: 1, title: 'Nacre', message: text + ' l’ordinateur ?', detail });
@@ -651,6 +658,8 @@ async function act(id, arg) {
     case 'start': return openOverlay(c().start.style === 'full' ? 'launchpad' : 'start');
     case 'widgets': closeOverlay(false); return openSettings('widgets');
     case 'toggle-widgets': return setConfig({ widgets: { on: !c().widgets.on } });
+    case 'veille': return startVeille(true);
+    case 'lock-image': return lockImage(true);
     case 'restore-all': return restoreAll();
     case 'airplane': { const on = ['wifi', 'bluetooth'].some((k) => status[k] && status[k].on); for (const k of ['wifi', 'bluetooth']) if (status[k] && status[k].available) { const x = await native.try('radio', { kind: k, on: !on }); if (x) status[k] = x; } broadcast('status', status); return refreshNet(); }
     case 'settings': closeOverlay(false); return openSettings(arg);
@@ -718,6 +727,41 @@ function peekTaskbar(ms = 10000) {
   clearTimeout(peekT); peekT = setTimeout(() => { peek = false; if (c().enabled) { native.try('taskbar', { hide: c().general.taskbar === 'hide' }); showInactive(W.dock); } }, ms);
 }
 
+// ───────────────────────── Écran de veille ─────────────────────────
+let library, veille = [], veilleAt = 0;
+function startVeille(asked) {
+  if (veille.length || !c().enabled) return; closeOverlay(false); veilleAt = Date.now();
+  for (const [i, d] of screen.getAllDisplays().entries()) {
+    const w = make('veille' + i, 'veille.html', { transparent: false, backgroundColor: '#05070d', focusable: true, enableLargerThanScreen: true, ...round(d.bounds) }); w.nacreDisplay = d; W['veille' + i] = w; veille.push(w); top(w);
+    w.once('ready-to-show', () => { if (!alive(w)) return; w.setBounds(round(d.bounds)); w.show(); w.moveTop(); if (!i) w.focus(); send(w, 'scene', scene(w)); });
+  }
+  if (!asked) log('veille');
+}
+/** Au premier mouvement, l'écran de veille s'efface ; si l'option est active, Windows verrouille d'abord la session. */
+async function stopVeille() {
+  if (!veille.length || Date.now() - veilleAt < 900) return; const l = veille; veille = [];
+  if (c().veille.lock) { await native.try('lock'); await sleep(700); }
+  l.forEach((w) => send(w, 'bye')); await sleep(320); l.forEach((w) => alive(w) && w.destroy()); updateCover(); pollPointer();
+}
+function watchIdle() {
+  const k = c().veille; if (!c().enabled || !k.on || veille.length || (fg && fg.fullscreen) || (k.media && lastMedia && lastMedia.playing)) return;
+  if (powerMonitor.getSystemIdleTime() >= Math.max(1, k.delay) * 60) startVeille(false);
+}
+/** Copie le fond actuel sur l'écran de verrouillage de Windows. */
+let lockT, lastLock = '';
+async function lockImage(asked) {
+  const k = c().wallpaper, key = JSON.stringify([k.kind, k.id, k.palette, k.file]); if (!asked && key === lastLock) return; let f = null;
+  const p = k.kind === 'file' && /^photo:/.test(k.file) ? path.join(__dirname, '../ui/photos', k.file.slice(6) + '.jpg') : k.file, dir = app.getPath('userData');
+  try {
+    let img; if (k.kind === 'file' && /\.(jpe?g|png|bmp)$/i.test(p)) img = nativeImage.createFromBuffer(await fs.promises.readFile(p)); else if (walls[0] && alive(walls[0])) img = await walls[0].webContents.capturePage();
+    if (!img || img.isEmpty()) throw new Error('image indisponible');
+    for (const n of await fs.promises.readdir(dir)) if (/^verrouillage-\d+\.jpg$/.test(n)) fs.promises.unlink(path.join(dir, n)).catch(() => {});
+    f = path.join(dir, `verrouillage-${Date.now()}.jpg`); await fs.promises.writeFile(f, img.toJPEG(92));
+  } catch (e) { log('verrouillage', e.message); }
+  const ok = f && (await native.try('lockImage', { path: f }, 9000)); if (ok) lastLock = key;
+  if (asked) hud(ok ? { icon: 'lock', text: 'Écran de verrouillage changé' } : { icon: 'lock', text: 'Windows a refusé cette image' }, 2600); return !!ok;
+}
+
 // ───────────────────────── Raccourcis clavier ─────────────────────────
 let shortcutState = {}, suspended = false;
 const toAccel = (k) => k.replace(/\bWin\b/, 'Super').replace(/\bCtrl\b/, 'Control');
@@ -751,6 +795,7 @@ function onConfig(now) {
   if (WIN && app.isPackaged) app.setLoginItemSettings({ openAtLogin: c().general.autostart, args: ['--demarrage'] });
   clearTimeout(applyT); applyT = setTimeout(() => apply().catch((e) => log('apply', e.stack)), now ? 0 : 160);
   scheduleRotate(); refreshTray();
+  if (c().veille.lockImage && c().enabled) { clearTimeout(lockT); lockT = setTimeout(() => lockImage(false), 4000); }
 }
 let rotT;
 function scheduleRotate() { clearInterval(rotT); const m = c().wallpaper.rotate; if (c().enabled && m > 0) rotT = setInterval(nextWallpaper, m * 60000); }
@@ -823,6 +868,16 @@ const api = {
   },
   menu: ({ items, x, y, up, side }, w) => { const b = w.getBounds(), d = disp().bounds; return openOverlay('menu', { items, x: x + b.x - d.x, y: y + b.y - d.y, up, side, force: true }); },
   popover: ({ view, data }, w) => { const b = w.getBounds(), d = disp().bounds, k = data || {}; return openOverlay(view, { ...k, x: (k.x || 0) + b.x - d.x, up: w === W.dock }); },
+  photos: () => PHOTOS.map((p) => ({ ...p, url: pathToFileURL(path.join(__dirname, '../ui/photos/v', p.id + '.jpg')).href })),
+  mine: () => library.view(),
+  'mine-add': async (cat) => {
+    const o = { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images et vidéos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif', 'mp4', 'webm', 'mkv', 'mov'] }] }, r = await (alive(W.settings) ? dialog.showOpenDialog(W.settings, o) : dialog.showOpenDialog(o));
+    if (r.canceled) return null; return library.add(r.filePaths, cat);
+  },
+  'mine-del': (id) => { const m = library.list().find((x) => x.id === id); if (m && c().wallpaper.kind === 'file' && c().wallpaper.file === m.file) setConfig({ wallpaper: { kind: 'shader' } }); return library.remove(id); },
+  'mine-cat': ({ id, cat }) => library.move(id, cat),
+  'veille-stop': () => stopVeille(),
+  'veille-boot': () => { const w = widgets.find((x) => x.type === 'meteo' && x.data.ville); return { media: lastMedia, city: c().veille.weather && w ? w.data.ville : null }; },
   feed: ({ kind, arg }) => feeds.get(kind, arg),
   timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
   widgets: () => widgets,
@@ -914,6 +969,7 @@ app.whenReady().then(async () => {
   try { uses = JSON.parse(fs.readFileSync(usesFile(), 'utf8')); } catch { uses = {}; }
   fs.rm(path.join(app.getPath('userData'), 'icones'), { recursive: true, force: true }, () => {}); // caches des versions précédentes
   fs.rm(path.join(app.getPath('userData'), 'icones-2'), { recursive: true, force: true }, () => {});
+  library = new Library(path.join(app.getPath('userData'), 'fonds'), { image: nativeImage, screenWidth: () => disp().bounds.width * disp().scaleFactor, log });
   feeds = new Feeds((u, o) => require('electron').net.fetch(u, o), (l) => log('données', l)); loadWidgets();
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
@@ -952,11 +1008,12 @@ app.whenReady().then(async () => {
   setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
   setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media) || (alive(W.capsule) && c().capsule.media) || (alive(W.widgets) && widgets.some((x) => x.type === 'musique'))) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
-  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000);
+  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000); setInterval(watchIdle, 5000);
+  powerMonitor.on('lock-screen', () => { if (veille.length && !c().veille.lock) { veilleAt = 0; stopVeille(); } });
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), startDrag, endDrag, timer, note, say, hud });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), startDrag, endDrag, startVeille, stopVeille, veille: () => veille, library, timer, note, say, hud });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault(); quitting = true;

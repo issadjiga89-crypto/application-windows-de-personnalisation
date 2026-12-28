@@ -138,6 +138,7 @@ static class Program
         Fast["widgetLayer"] = a => Desktop.WidgetLayer(H(a));
         Bg["notifs"] = a => Notifs.List();
         Bg["notifClear"] = a => Notifs.Clear(I(a, "id"));
+        Bg["lockImage"] = a => Sys.LockImage(S(a, "path"));
         Bg["net"] = a => Net.State();
         Bg["wifiList"] = a => Net.Wifi(B(a, "scan"));
         Bg["wifiConnect"] = a => Net.Connect(S(a, "ssid"), S(a, "key"));

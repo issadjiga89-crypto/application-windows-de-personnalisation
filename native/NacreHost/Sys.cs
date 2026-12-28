@@ -203,6 +203,13 @@ static class Sys
     static bool Focus() => Convert.ToInt32(Registry.GetValue(Push, "ToastEnabled", 1) ?? 1) == 0;
     public static object SetFocus(bool on) { Registry.SetValue(Push, "ToastEnabled", on ? 0 : 1, RegistryValueKind.DWord); return Focus(); }
 
+    /// Image de l'écran de verrouillage de Windows.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static object LockImage(string path)
+    {
+        var f = Wait(Windows.Storage.StorageFile.GetFileFromPathAsync(path)); var t = Windows.System.UserProfile.LockScreen.SetImageFileAsync(f).AsTask();
+        if (!t.Wait(6000)) throw new TimeoutException(); return true;
+    }
     static object Try(Func<object> f) { try { return f(); } catch { return null; } }
     public static object Status() => new D
     {

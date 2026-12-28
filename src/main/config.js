@@ -3,13 +3,13 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
-  v: 4,
+  v: 5,
   enabled: false,
   welcomed: false,
   tour: 0,
   wallpaper: {
     on: true, kind: 'shader', id: 'soie', palette: null, file: '',
-    fps: 30, quality: 1, speed: 1, pauseBattery: true, rotate: 0
+    fps: 30, quality: 1, speed: 1, pauseBattery: true, rotate: 0, rotateCat: ''
   },
   dock: {
     on: true, layout: 'classic', position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 6, spacing: 6,
@@ -20,6 +20,7 @@ const DEFAULTS = {
   start: { style: 'panel', pins: null, recents: true },
   capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true },
   widgets: { on: true, style: 'glass' },
+  veille: { on: true, delay: 5, lock: false, media: true, weather: true, lockImage: false },
   apps: { hidden: [], shown: [] },
   windows: { fit: true, layouts: true, assist: true, lights: false, genie: true, gap: 10, speed: 1 },
   search: { files: true, web: true, calc: true, commands: true, engine: 'google' },
@@ -36,7 +37,8 @@ const DEFAULTS = {
     { id: 's9', keys: 'Ctrl+Alt+W', action: 'wallpaper-next', arg: '' },
     { id: 's10', keys: 'Ctrl+Alt+D', action: 'dark', arg: '' },
     { id: 's11', keys: 'Ctrl+Alt+F', action: 'layouts', arg: '' },
-    { id: 's12', keys: 'Ctrl+Alt+N', action: 'notifications', arg: '' }
+    { id: 's12', keys: 'Ctrl+Alt+N', action: 'notifications', arg: '' },
+    { id: 's13', keys: 'Ctrl+Alt+V', action: 'veille', arg: '' }
   ],
   general: { autostart: false, taskbar: 'hide', hud: true, winTap: 'start', nightStrength: 50 }
 };
@@ -58,7 +60,8 @@ function merge(def, v) {
 }
 /** Réglages d'une version précédente : on garde les choix faits, on corrige ce qui a changé de sens. */
 function upgrade(raw) {
-  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 4) return raw;
+  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 5) return raw;
+  if (raw.v === 4) return toV5(clone(raw));
   if (raw.v === 3) return toV4(clone(raw));
   const o = raw.v >= 2 ? clone(raw) : toV2(raw), g = isObj(o.glass) ? o.glass : null;
   // Nouveau verre bleuté : proposé à ceux qui n'avaient pas réglé le leur
@@ -71,8 +74,13 @@ function upgrade(raw) {
 /** 1.3 : la touche Windows ouvre le menu de Nacre, deux raccourcis de plus s'ils sont libres. */
 function toV4(o) {
   if (isObj(o.general) && o.general.winTap === 'none') o.general.winTap = 'start';
-  if (Array.isArray(o.shortcuts)) for (const s of DEFAULTS.shortcuts.slice(-2)) if (!o.shortcuts.some((x) => x && (x.keys === s.keys || x.action === s.action || x.id === s.id))) o.shortcuts.push(clone(s));
-  o.v = 4; return o;
+  if (Array.isArray(o.shortcuts)) for (const s of DEFAULTS.shortcuts.slice(10, 12)) if (!o.shortcuts.some((x) => x && (x.keys === s.keys || x.action === s.action || x.id === s.id))) o.shortcuts.push(clone(s));
+  return toV5(o);
+}
+/** 1.4 : raccourci de l'écran de veille, s'il est libre. */
+function toV5(o) {
+  const s = DEFAULTS.shortcuts.at(-1); if (Array.isArray(o.shortcuts) && !o.shortcuts.some((x) => x && (x.keys === s.keys || x.action === s.action || x.id === s.id))) o.shortcuts.push(clone(s));
+  o.v = 5; return o;
 }
 function toV2(raw) {
   const o = clone(raw), d = isObj(o.dock) ? o.dock : null, b = isObj(o.bar) ? o.bar : null, w = isObj(o.wallpaper) ? o.wallpaper : null;

@@ -146,6 +146,136 @@ vec3 scene(vec2 p,vec2 a,float t){
     float on=step(.95+float(l)*.006,k); col+=on*tw*(smoothstep(.13,0.,r)+.024/(r*r*70.+.22)*step(.985,k))*mix(vec3(.75,.86,1.),P[4],fract(k*31.))*(1.-.5*lane); }
   return col*(1.08-.4*dot(p-.5,p-.5));
 }`,
+  // ── Verre bleu ──
+  bulles: `
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 q=(p-.5)*a; vec3 col=mix(P[4],P[3],smoothstep(1.15,-.1,p.y+.25*(p.x-.5)));
+  for(int k=0;k<4;k++){ float i=float(k); float r=k==0?.62:k==1?.74:k==2?.9:.3;
+    vec2 c=k==0?vec2(-.56,-.2):k==1?vec2(.16,.3):k==2?vec2(1.02,.42):vec2(.42,-.42); c+=.035*vec2(sin(t*.07+i*2.1),cos(t*.055+i*1.7));
+    vec2 v=q-c; float l=length(v), d=l-r, w=fwidth(l)*1.2, m=smoothstep(w,-w,d); vec2 n=v/max(l,1e-4);
+    float up=.5+.5*dot(n,normalize(vec2(.45,.8))), h=clamp(1.+d/r,0.,1.), sh=pow(h,2.6);
+    vec3 body=mix(P[3],P[1],sh*(.25+.75*up)); body=mix(body,P[2],.35*sh*(1.-up));
+    col=mix(col,mix(col*mix(vec3(1.),body,.75),body,.62),m*(k==3?.55:.8));
+    vec3 iris=.5+.5*cos(6.2831*(atan(n.y,n.x)*.32+vec3(0.,.33,.67))+i); float rim=exp(-abs(d)*460.), glow=exp(-max(-d,0.)*20.)*m;
+    col+=mix(vec3(1.),iris,.22)*(rim*(.16+.34*up)+glow*.07*up)*(1.-.35*dot(col,vec3(.333)));
+  }
+  return min(col,vec3(1.));
+}`,
+  petales: `
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 q=vec2((p.x-.56)*a.x,p.y+.2); vec3 col=mix(P[4],P[3],.5*smoothstep(1.,0.,p.y));
+  for(int k=0;k<9;k++){ float i=float(k), o=mod(i,2.)<.5?i*.5:-(i+1.)*.5; o=(4.-floor(i*.5))*(mod(i,2.)<.5?1.:-1.); if(k==8) o=0.;
+    float an=o*.36+.02*sin(t*.09+i); vec2 v=mat2(cos(an),sin(an),-sin(an),cos(an))*q; float L=.96-.045*abs(o)+.012*sin(t*.12+i*1.3); vec2 e=(v-vec2(0.,L*.52))/vec2(.2,L*.5);
+    float r=length(e), d=(r-1.)*.2, w=fwidth(d)*1.2, m=smoothstep(w,-w,d), y=clamp(v.y/L,0.,1.);
+    vec3 c=mix(P[0],mix(P[1],mix(P[2],P[4],smoothstep(.55,1.,y)),smoothstep(.12,.55,y)),smoothstep(.0,.3,y));
+    col=mix(col,c,m*mix(.86,.34,y)); float ed=exp(-abs(d)*330.); col=mix(col,mix(P[1],vec3(1.),smoothstep(-.6,.6,e.x)),ed*.62); }
+  return min(col,vec3(1.));
+}`,
+  voiles: `
+float vl(float x,float i,float t){ float s=smoothstep(.15,1.25,x); return .12+.05*i+(.16+.115*i)*s*s+.055*sin(x*(2.1+i*.13)+i*.85+t*.07)*(1.-.3*s)+.02*sin(x*4.3-i*1.3-t*.05); }
+vec3 scene(vec2 p,vec2 a,float t){
+  float x=p.x*a.x/1.6; vec3 col=mix(P[4],P[3],smoothstep(.55,1.2,p.y+(1.-p.x)*.35));
+  for(int k=7;k>=0;k--){ float i=float(k), y=vl(x,i,t), d=y-p.y, w=fwidth(d)*1.1, m=smoothstep(-w,w,d); if(m<=0.) continue;
+    float sl=(vl(x+.02,i,t)-vl(x-.02,i,t))*12., g=1.-i/7.; vec3 c=mix(P[2],P[0],g*g*.85); c=mix(c,P[1],.45*smoothstep(0.,.35,d)); c=mix(c,P[4],.3*exp(-max(d,0.)*13.)*(1.-g*.5));
+    float al=mix(.36,.9,g)*(.42+.58*smoothstep(-.1,.9,p.x+g*.6)); col=mix(col,min(c*(1.+.1*clamp(sl,-1.,1.)),vec3(1.)),m*al);
+    col=mix(col,vec3(1.),exp(-max(d,0.)*260.)*m*(.3+.4*clamp(sl,0.,1.))); }
+  return min(col,vec3(1.));
+}`,
+  arcs: `
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 q=p*a, c=vec2(a.x*1.06+.02*sin(t*.06),-.12+.02*cos(t*.05)); vec2 v=q-c; float l=length(v*vec2(1.,1.12)), an=atan(v.y,-v.x);
+  vec3 col=mix(P[4],P[3],.55*p.x*(1.-p.y)); float vis=smoothstep(1.75,.35,l)*smoothstep(-.2,.5,an);
+  for(int k=0;k<7;k++){ float i=float(k), r=.36+i*.175+.012*sin(t*.11+i*1.9), d=l-r, w=fwidth(l)*1.2, m=smoothstep(w,-w,d), g=i/6.;
+    vec3 k1=mix(P[0],P[2],g); float in1=smoothstep(-.34,0.,d); col=mix(col,mix(mix(P[3],P[4],.4),k1,in1),m*mix(.92,.3,g)*(.35+.65*vis)*(k==0?1.:step(-.2,d)+.0));
+    col=mix(col,vec3(1.),exp(-abs(d)*240.)*.55*vis*(.4+.6*sin(an*1.3))); }
+  return min(col,vec3(1.));
+}`,
+  rayons: `
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 q=vec2((p.x-.5)*a.x,p.y-.24); float ax=abs(q.x); vec3 col=mix(P[1],P[0],smoothstep(-.1,.75,q.y)); col=mix(col,P[0]*.8,smoothstep(0.,-.3,q.y)*.5);
+  float g=length(q*vec2(.5,1.)); col+=P[2]*.55*exp(-g*4.6)+P[3]*.55*exp(-g*11.)+vec3(1.)*.75*exp(-length(q*vec2(.55,1.4))*24.); col+=P[3]*.2*exp(-abs(q.y)*70.)*exp(-ax*1.1);
+  for(int k=0;k<12;k++){ float i=float(k), up=step(5.5,i), j=mod(i,6.), s=mod(i*7.,2.)<1.?1.:-1.; if(up<.5) s=mod(i,2.)<1.?1.:-1.;
+    float x=q.x*s; if(x<0.) continue; float y=up>.5?(.05+.055*j)*x*x*(1.1+.12*sin(t*.1+j))+.004*j:-(.09+.24*floor(j*.5+.5))*x*(1.+.05*x);
+    float w=(.0011+.0042*x)*(up>.5?.75:1.), d=abs(q.y-y), run=.55+.45*sin(x*5.-t*.7-i*1.7); float f=smoothstep(0.,.12,x)*(up>.5?.75-.09*j:.85);
+    col+=mix(P[3],P[4],exp(-x*2.))*(exp(-d/w*1.3)*.62+exp(-d*46.)*.07)*f*(.4+.6*run); }
+  col+=P[4]*step(.9985,h21(floor(vec2(p.x*a.x,p.y)*210.)))*.35*smoothstep(.12,.0,abs(q.y-.03*ax));
+  return col/(1.+.16*col);
+}`,
+  collines: `
+vec3 sky(float y){ return mix(P[4],mix(P[3],P[2],smoothstep(.35,1.05,y)),smoothstep(.2,.75,y)); }
+vec3 land(vec2 q,float t,float dim){
+  vec3 col=sky(q.y); for(int k=0;k<5;k++){ float i=float(k), x=q.x+i*2.7+t*.003*(1.+i), h=.43-.036*i+.11*exp(-pow((q.x-(.55+.33*sin(i*2.4)))*2.4,2.))+.022*sin(x*2.2+i)-.012*i;
+    float d=h-q.y, w=fwidth(d)*1.2, m=smoothstep(-w,w,d); float sl=cos(x*2.2+i); vec3 c=mix(P[3],P[1],(.42+.17*i)*(.6+.4*sl)); c=mix(c,P[4],smoothstep(.01,.16,d)*.8); col=mix(col,c,m*dim); }
+  return col; }
+vec3 scene(vec2 p,vec2 a,float t){
+  float hz=.27; vec2 q=vec2(p.x*a.x/1.6*1.1,p.y); vec3 col;
+  if(p.y>hz) col=land(q,t,1.); else { float y=hz-p.y; float rip=.004*sin(q.x*30.+y*160.+t*.6)*smoothstep(0.,.1,y); col=mix(land(vec2(q.x+rip,hz+y*1.15+rip),t,.8),P[4],.42+.35*smoothstep(0.,.27,y)); col+=.05*smoothstep(.93,1.,sin(y*190.+3.*noise(vec2(q.x*5.,t*.2+y*9.))))*smoothstep(.0,.06,y); }
+  col=mix(col,vec3(1.),.5*exp(-abs(p.y-hz)*260.)); return min(col,vec3(1.));
+}`,
+  eventail: `
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 v=vec2((p.x-1.03)*a.x,p.y+.1); float l=length(v), an=atan(v.y,-v.x), n=8.5, k=an*n+.35, id=floor(k), f=fract(k); float bw=.5-abs(f-.5);
+  float r=l*(1.+.02*sin(id)), ph=r*1.9+id*.17+t*.02; float s=0.; float z=ph+.5*smoothstep(.12,.88,f); float cell=fract(z);
+  float e=fwidth(r)*3.+.012; s=smoothstep(.0,e,cell-.02)*smoothstep(.0,e*1.2,.52-cell); float body=smoothstep(.52,.0,cell);
+  vec3 dk=mix(P[0],P[1],.25+.5*pow(bw*2.,1.5)*smoothstep(.5,1.,cell)), lt=mix(P[3],P[2],smoothstep(.05,.5,cell)*.75+.25*(1.-bw*2.)); lt=mix(lt,P[4],.55*exp(-cell*13.));
+  vec3 col=mix(dk,lt,s); col*=.42+.58*smoothstep(0.,.13,bw); col+=P[3]*.16*exp(-abs(bw-.02)*90.)*smoothstep(2.1,.3,l); col*=.55+.6*smoothstep(1.95,.35,l); return col;
+}`,
+  // ── Paysages ──
+  lagon: `
+float caus(vec2 q,float t){ float c=0.; mat2 m=mat2(.8,.6,-.6,.8); vec2 z=q; for(int i=0;i<3;i++){ z=m*z*1.5+vec2(t*.21,-t*.17); vec2 w=z+.9*vec2(sin(z.y*1.7+t*.5),cos(z.x*1.5-t*.4)); float r=abs(sin(w.x)*cos(w.y*1.1)); c+=pow(1.-r,9.)*(.62-.14*float(i)); } return c; }
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 q=p*a; float edge=q.x*.62+(q.y-.5)*.55-1.02+.075*sin(q.y*4.2+1.)+.05*fbm(q*2.3); float sw=.03*sin(t*.32)+.012*sin(t*.71+q.y*5.);
+  float d=edge+sw, dep=clamp(-d*1.25,0.,1.); vec2 u=q+.012*vec2(noise(q*9.+t*.3),noise(q*9.-t*.25));
+  float reef=smoothstep(.5,.72,fbm(q*2.1+vec2(4.,1.)))*smoothstep(.3,.75,dep); vec3 sea=mix(mix(P[3],P[2],smoothstep(0.,.26,dep)),P[1],smoothstep(.22,.95,dep)); sea=mix(sea,P[0],reef*.55);
+  sea+=vec3(.75,1.,.95)*caus(u*6.5,t)*mix(.34,.1,smoothstep(.0,.8,dep)); sea*=.95+.09*fbm(q*5.+t*.06);
+  float gr=noise(q*420.)*.5+noise(q*160.)*.5; vec3 sand=P[4]*(.9+.09*fbm(q*4.)+.05*gr); float tr=.5+.5*sin(q.x*46.+q.y*17.+5.*fbm(q*3.)); sand*=1.-.035*tr*smoothstep(.12,.4,d); sand*=mix(.8,1.,smoothstep(-.01,.11,d-.04*sin(t*.32-1.)));
+  vec3 col=mix(sea,sand,smoothstep(-.012,.012,d));
+  float fo=fbm(q*22.+vec2(t*.05,0.)), l1=exp(-pow((d+.008)*62.,2.)), l2=exp(-pow((d+.1+.02*sin(q.y*7.+t*.2))*30.,2.)), l3=exp(-pow((d+.235+.03*sin(q.y*5.-t*.15))*24.,2.)); float foam=l1*smoothstep(.26,.5,fo)+l2*smoothstep(.42,.62,fo)*.75+l3*smoothstep(.5,.66,fo)*.42;
+  return mix(col,vec3(1.),clamp(foam,0.,.94));
+}`,
+  couchant: `
+float palm(vec2 q,vec2 b,float h,float ben,float t){ float y=clamp((q.y-b.y)/h,0.,1.), sway=.006*sin(t*.6+b.x*5.); float cx=b.x+ben*y*y+sway*y; float m=smoothstep(.0085-.004*y,.0065-.004*y,abs(q.x-cx))*step(b.y-.05,q.y)*step(q.y,b.y+h);
+  vec2 c=q-vec2(b.x+ben+sway,b.y+h); if(length(c)<h*.8) for(int k=0;k<9;k++){ float an=.25+float(k)*.335+.03*sin(t*.8+float(k)); vec2 e=vec2(cos(an),sin(an)); float L=h*(.42+.09*sin(float(k)*2.)); float x=dot(c,e)/L; if(x<0.||x>1.) continue; vec2 n=vec2(-e.y,e.x); float sg=e.x>0.?1.:-1.; float cy=-sg*(.0+.62*x*x)*L*abs(e.x)-.12*x*x*L*sg; float v=dot(c,n)-cy; float lf=.075*h*sin(3.14*pow(x,.7))*(.55+.45*step(.38,fract(x*26.+abs(v)*60.))); m=max(m,smoothstep(lf,lf*.75,abs(v))); }
+  return m; }
+vec3 scene(vec2 p,vec2 a,float t){
+  vec2 q=p*a; float hz=.36; vec2 sun=vec2(a.x*.58,hz+.1); float sd=length((q-sun)*vec2(1.,1.05));
+  float y=(p.y-hz)/(1.-hz); vec3 sky=mix(P[3],P[2],smoothstep(0.,.32,y)); sky=mix(sky,P[1],smoothstep(.2,.68,y)); sky=mix(sky,P[0],smoothstep(.55,1.15,y)); sky+=P[4]*.5*exp(-sd*4.2)+P[4]*.35*exp(-sd*13.);
+  vec2 cq=vec2(q.x*1.15+t*.006,y*3.4); float cl=fbm(cq+vec2(0.,3.)), cl2=fbm(cq+vec2(.06,.13)+vec2(0.,3.)); float cm=smoothstep(.47,.74,cl+.06*sin(y*9.)); vec3 lit=mix(P[1]*.8,mix(P[3],P[4],.45),clamp((cl-cl2)*7.+.5,0.,1.)); sky=mix(sky,lit,cm*.72*smoothstep(1.15,.35,y)*smoothstep(.02,.16,y)); sky=mix(sky,mix(P[4],vec3(1.),.75),smoothstep(.052,.048,sd));
+  vec3 col=sky; if(p.y<hz){ float dp=(hz-p.y)/hz, pz=1./(dp+.045); float w=noise(vec2(q.x*pz*1.7,pz*4.6+t*.55))*.6+noise(vec2(q.x*pz*4.1+7.,pz*10.-t*.8))*.4; vec3 sea=mix(mix(P[3],P[2],.55),P[0]*.75,smoothstep(0.,.75,dp)); sea=mix(sea,P[1],.34*w);
+    float path=exp(-pow((q.x-sun.x+(w-.42)*.16)/(.045+.34*dp),2.)); sea+=mix(P[3],P[4],.6)*path*smoothstep(.36,.72,w)*(1.15-.55*dp); sea+=P[3]*.12*smoothstep(.66,.8,w)*(1.-dp);
+    float sh=.118+.03*sin(q.x*2.1+.6)+.008*sin(t*.45)-.06*smoothstep(.2,1.5,q.x), ds=sh-p.y; col=sea; vec3 wet=mix(P[2],P[1],.55)*.72; col=mix(col,mix(wet,P[0]*.62,smoothstep(0.,.13,ds)),smoothstep(-.002,.004,ds)); col=mix(col,mix(P[4],P[3],.3),.62*exp(-pow((ds+.003+.004*sin(q.x*31.+t*.4))*120.,2.))*(.55+.45*noise(vec2(q.x*9.,t*.15)))); }
+  float isl=hz+.012+.02*smoothstep(.36,.1,q.x)*(.6+.8*fbm(vec2(q.x*14.,2.))); if(p.y>hz) col=mix(col,mix(P[0],P[1],.35),smoothstep(.001,-.001,p.y-isl)*step(q.x,.42));
+  float tr=max(max(palm(q,vec2(.13,.03),.72,.2,t),palm(q,vec2(.04,.0),.56,.1,t+2.)),palm(q,vec2(a.x-.09,.0),.62,-.19,t+4.)); col=mix(col,P[0]*.2,tr); return min(col,vec3(1.));
+}`,
+  alpes: `
+float rid(float x,float s){ float v=0.,am=.5; for(int i=0;i<6;i++){ v+=am*abs(noise(vec2(x,s+float(i)*3.1))-.5)*2.; x=x*2.07+3.7; am*=.5; } return v; }
+float rg(vec2 z){ float v=0.,am=.55; mat2 m=mat2(.8,.6,-.6,.8); for(int i=0;i<4;i++){ v+=am*(1.-abs(noise(z)*2.-1.)); z=m*z*2.1+3.3; am*=.5; } return v; }
+vec3 land(vec2 q,float t){
+  float hz=.4; vec3 col=mix(P[3],P[2],smoothstep(hz,1.,q.y)); col=mix(col,P[1],.35*smoothstep(.75,1.15,q.y)); float c=fbm(vec2(q.x*1.5+t*.008,q.y*4.6)); col=mix(col,vec3(1.),.8*smoothstep(.55,.82,c)*smoothstep(.5,.72,q.y));
+  float e=.0045; float h=hz+.05+.44*(1.-rid(q.x*1.55+1.3,2.))*exp(-pow((q.x-1.)*1.05,2.))+.05; float hx=.44*(rid(q.x*1.55+1.3,2.)-rid((q.x+e)*1.55+1.3,2.)); float d=h-q.y;
+  if(d>-.002){ vec2 z=vec2(q.x*6.5,q.y*5.); z+=.35*vec2(noise(z*1.3),noise(z*1.3+7.)); float r1=rg(z), li=clamp(.46+(r1-rg(z+vec2(.09,-.05)))*2.6-hx/e*.07,0.,1.);
+    vec3 rock=mix(P[1]*.6,mix(P[2],P[3],.3),li); float sn=smoothstep(-.1,.12,.2-d*1.05+(r1-.42)*.42+li*.09-.05); vec3 snow=mix(mix(P[2],P[1],.32),vec3(1.),smoothstep(.12,.62,li)); vec3 m=mix(rock,snow,sn); m=mix(m,mix(P[3],P[2],.3),.5*smoothstep(.1,.5,d)); col=mix(col,m,smoothstep(-.0015,.0015,d)); }
+  float h2=hz+.055+.05*sin(q.x*2.1+.5)+.045*fbm(vec2(q.x*3.,9.)); col=mix(col,mix(P[0],P[2],.42),smoothstep(.002,-.002,q.y-h2)*.93);
+  for(int l=0;l<2;l++){ float sc=l==0?44.:25., xx=q.x*sc+float(l)*7.3, id=floor(xx), f=fract(xx)-.5, side=smoothstep(.3,1.05,abs(q.x-.92)), hh=(l==0?.05:.05+.16*side)*(.6+.75*h21(vec2(id,float(l)+2.))), bs=hz-.004, y=(q.y-bs)/hh; float wd=.47*(1.-y)*(.62+.38*fract(-y*5.5+h21(vec2(id,5.)))); float m=step(abs(f),wd)*step(0.,y)*step(y,1.); col=mix(col,mix(P[0]*(l==0?.95:.55),P[2],l==0?.16:.02)*(.8+.45*(f+.5)),m); }
+  return col; }
+vec3 scene(vec2 p,vec2 a,float t){
+  float hz=.4; vec2 q=vec2(p.x*a.x,p.y); if(p.y>hz) return land(q,t); float y=hz-p.y, r=(noise(vec2(q.x*7.,y*70.-t*.5))-.5)*.022*smoothstep(0.,.4,y)+(noise(vec2(q.x*26.,y*190.+t*.7))-.5)*.006;
+  vec3 c=land(vec2(q.x+r,hz+y*1.02+r*.6),t); c=mix(c*.9,mix(P[1],P[2],.45),.16+.3*smoothstep(.1,.42,y)); c+=P[3]*.13*smoothstep(.0045,.0,abs(y-.006)); return c;
+}`,
+  cite: `
+vec4 tower(vec2 q,float l,float t){
+  float sc=l<.5?17.:l<1.5?10.5:6.8, x=q.x*sc+l*13.7, id=floor(x), f=fract(x), k=h21(vec2(id,l+1.)), k2=h21(vec2(id,l+9.)); float mid=exp(-pow((q.x-1.05)*1.25,2.)); float h=(l<.5?.1+.33*k*k:l<1.5?.07+.36*k*k*k:.03+.19*k)*(.5+.85*mid), w=.42+.07*k2; if(k2>.86) h*=.45;
+  float top=h; if(k>.8&&l>.5) top=h+.07*smoothstep(.055,.0,abs(f-.5))*1.; float in1=step(abs(f-.5),abs(q.y)<h?w:.03)*step(q.y,top); if(in1<.5) return vec4(0.);
+  vec2 g=vec2((f-.5+w)/(2.*w)*floor(4.+5.*k2),q.y*(l<.5?95.:72.)); vec2 gi=floor(g), gf=fract(g); float on=h21(gi+id*7.+l*31.), tw=step(.42+.25*l*.4,on); float win=step(.2,gf.x)*step(gf.x,.8)*step(.3,gf.y)*step(gf.y,.78)*step(q.y,h-.008); tw*=.7+.3*sin(t*.25+on*60.);
+  vec3 body=mix(mix(P[1],P[2],.35),P[0],clamp(l*.42+.12,0.,1.)); body*=.75+.5*smoothstep(h*.2,h,q.y)*(1.-l*.25); vec3 lt=mix(P[3],P[4],step(.72,h21(gi+3.)));  vec3 c=body+lt*win*tw*(.34+.22*l); if(q.y>h) c=P[0]*.7+vec3(1.,.25,.2)*step(top-.004,q.y)*(.5+.5*sin(t*1.6+id));
+  return vec4(c,1.); }
+vec3 city(vec2 q,float t){
+  vec3 col=mix(mix(P[3],P[2],.45),P[1],smoothstep(.0,.36,q.y)); col=mix(col,P[0],smoothstep(.26,.74,q.y)); float c=fbm(vec2(q.x*1.7+t*.005,q.y*7.)); col=mix(col,mix(P[2],P[3],.4),smoothstep(.5,.78,c)*.42*smoothstep(.6,.1,q.y)); vec2 g=q*70.,id=floor(g); float k=h21(id); col+=smoothstep(.09,0.,length(fract(g)-.5))*step(.965,k)*.55*smoothstep(.3,.6,q.y);
+  for(int i=0;i<3;i++){ vec4 b=tower(q,float(i),t); col=mix(col,i==0?mix(b.rgb,mix(P[2],P[1],.5),.42):i==1?mix(b.rgb,P[1],.14):b.rgb,b.a); } return col; }
+vec3 scene(vec2 p,vec2 a,float t){
+  float hz=.27; vec2 q=vec2(p.x*a.x,p.y-hz); if(q.y>=0.) return city(q,t); float y=-q.y; float r=(noise(vec2(q.x*9.,y*85.-t*.7))-.5)*.035*smoothstep(0.,.1,y)+(noise(vec2(q.x*30.,y*230.+t))-.5)*.008;
+  vec3 c=vec3(0.); for(int i=0;i<3;i++) c+=city(vec2(q.x+r+(float(i)-1.)*.003,y*(1.25+.3*float(i))+.002),t)/3.; c=mix(c*.72,P[0]*.8,.2+.42*smoothstep(0.,.27,y)); c+=P[3]*.14*smoothstep(.72,.86,noise(vec2(q.x*26.,y*150.-t*.9)))*(1.-y*3.); c=mix(c,P[0]*.35,smoothstep(.005,.003,y)); return c;
+}`,
   // Image ou vidéo personnelle, recadrée pour remplir l'écran
   image: `
 vec3 scene(vec2 p,vec2 a,float t){ float ia=uImgSize.x/max(uImgSize.y,1.); vec2 s=ia>a.x?vec2(a.x/ia,1.):vec2(1.,ia/a.x); vec2 u=(p-.5)*s+.5; return texture(uImg,vec2(u.x,1.-u.y)).rgb; }`

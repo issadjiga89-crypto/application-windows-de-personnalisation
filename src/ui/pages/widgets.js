@@ -1,8 +1,8 @@
 import { $, api, on, start, store } from '../lib/page.js';
 import { SIZES, byType, draw } from '../lib/widgets.js';
 import { battery } from '../lib/status.js';
-const wl = $('#wl'), gx = $('#gx'), gy = $('#gy'); let G = null, items = await api('widgets'), media = null, timer = null, bat = null, over = false, drag = null, typing = null, edit = null; const els = new Map(), feeds = new Map();
-const { glass } = await start({ cap: 4, scene: () => { if (G) sync(); } }); G = glass; { const b = await api('capsule-boot'); media = b.media; timer = b.timer; }
+const wl = $('#wl'), gx = $('#gx'), gy = $('#gy'); let G = null, items = await api('widgets'), media = null, timer = null, bat = null, over = false, drag = null, edit = null, ready = false; const els = new Map(), feeds = new Map();
+const { glass } = await start({ cap: 4, scene: () => { if (ready) sync(); } }); G = glass; { const b = await api('capsule-boot'); media = b.media; timer = b.timer; }
 // Les données arrivent en différé : on affiche ce qu'on a, puis on complète
 const AGE = { sys: 2500, weather: 300000, fx: 1800000, crypto: 120000 };
 function get(kind, arg) { const k = kind + ':' + (arg || ''), f = feeds.get(k), hidden = store.scene.covered || store.scene.hidden; if (!f || (!f.busy && !hidden && Date.now() - f.at > (f.v && f.v.err ? 60000 : AGE[kind]))) { const n = { v: f && f.v, at: Date.now(), busy: true }; feeds.set(k, n); api('feed', { kind, arg }).then((v) => { n.v = v; }).catch(() => {}).finally(() => { n.busy = false; paint(); }); } return (feeds.get(k) || {}).v; }
@@ -48,4 +48,4 @@ wl.addEventListener('contextmenu', (e) => {
   api('menu', { x: e.clientX, y: e.clientY, items: [...(c.sizes.length > 1 ? [...c.sizes.map((s) => ({ t: SIZES[s][2], check: it.size === s, call: S({ size: s }) })), 0] : []), ...(c.setup ? [{ t: 'Configurer…', call: ['widget-edit', it.id] }] : []), ...(it.type === 'photo' ? [{ t: 'Changer l’image…', call: ['widget-photo', it.id] }] : []), ...(it.type === 'eau' ? [{ t: 'Remettre à zéro', call: S({ data: { n: 0 } }) }] : []), ...(done ? [{ t: 'Effacer les tâches faites', call: S({ data: { l: it.data.l.filter((x) => !x.ok) } }) }] : []), { t: 'Ajouter des widgets…', act: ['widgets'] }, 0, { t: 'Retirer du bureau', call: ['widget-del', it.id] }] });
 });
 on('widgets', (l) => { items = l; sync(); }); on('widget-edit', (id) => { edit = id; paint(); }); on('media', (m) => { media = m; paint(); }); on('timer', (t) => { timer = t; paint(); }); battery((b) => { bat = b; paint(); });
-setInterval(paint, 1000); sync();
+ready = true; setInterval(paint, 1000); sync();

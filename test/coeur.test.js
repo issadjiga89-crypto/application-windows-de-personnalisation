@@ -29,8 +29,8 @@ test('applications : outils sensibles et accessoires masqués, le reste visible'
 });
 test('mise à jour depuis la 1.0 : choix gardés, anciens défauts corrigés', () => {
   const o = merge(DEFAULTS, upgrade({ enabled: true, wallpaper: { id: 'horizon', quality: 0.75 }, dock: { icons: 'glass', autohide: false, size: 61, gap: 8 }, bar: { height: 30 } }));
-  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 4, 'blue', 'classic']);
-  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 4, dock: { icons: 'color' } }).dock.icons, 'color');
+  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 5, 'blue', 'classic']);
+  assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 5, dock: { icons: 'color' } }).dock.icons, 'color');
 });
 test('icônes : chaque dessin devient une tuile pleine', () => {
   const S = 128, paint = (f) => { const m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = f(x, y); if (c) m.d.set([...c, 255], at(m, x, y)); } return m; }, near = (x, y, r) => Math.hypot(x - 64, y - 64) < r, px = (m, x, y) => [...m.d.slice(at(m, x, y), at(m, x, y) + 4)];
@@ -58,7 +58,7 @@ test('icônes : logo en relief, plaque translucide retirée', () => {
 const { Feeds, Timer, freeSpot, codes } = require('../src/main/feeds');
 test('mise à jour vers la 1.3 : touche Windows et raccourcis ajoutés sans écraser', () => {
   const o = upgrade({ v: 3, general: { winTap: 'none' }, shortcuts: [{ id: 'a', keys: 'Ctrl+Alt+F', action: 'dark', arg: '' }] });
-  assert.equal(o.general.winTap, 'start'); assert.deepEqual(o.shortcuts.map((x) => x.action), ['dark', 'notifications']); assert.equal(upgrade({ v: 3, general: { winTap: 'control' } }).general.winTap, 'control');
+  assert.equal(o.general.winTap, 'start'); assert.deepEqual(o.shortcuts.map((x) => x.action), ['dark', 'notifications', 'veille']); assert.equal(upgrade({ v: 3, general: { winTap: 'control' } }).general.winTap, 'control');
 });
 test('données : cache, panne et ville inconnue', async () => {
   let n = 0, ok = true; const f = new Feeds(async (u) => { n++; if (!ok) throw new Error('hors ligne'); return { ok: true, json: async () => (/geocoding/.test(u) ? { results: /Nulle/.test(u) ? undefined : [{ name: 'Paris', latitude: 48.85, longitude: 2.35 }] } : /er-api/.test(u) ? { result: 'success', rates: { EUR: 1, XOF: 655.957 }, time_last_update_unix: 1 } : { current: { temperature_2m: 21.4, apparent_temperature: 20, relative_humidity_2m: 50, wind_speed_10m: 9, weather_code: 3, is_day: 1 }, daily: { time: ['2026-12-28'], weather_code: [3], temperature_2m_max: [22.6], temperature_2m_min: [12] } }) }; });
@@ -71,4 +71,17 @@ test('minuteur et place des widgets', async () => {
   let end = 0; const t = new Timer(() => {}, () => end++); t.op('start', 1); assert.equal(t.view().state, 'run'); t.op('pause'); const l = t.view().left; assert.ok(l > 59000 && l <= 60000); t.op('add', 1); assert.ok(t.view().left > 119000); t.op('resume'); t.set({ end: Date.now() + 20 }); await new Promise((r) => setTimeout(r, 60)); assert.equal(end, 1); assert.equal(t.view().state, 'off');
   const area = { w: 1366, h: 768, top: 28, bottom: 78 }, l2 = []; for (let i = 0; i < 6; i++) { const size = ['s', 'm', 'l'][i % 3]; l2.push({ size, ...freeSpot(l2, size, area) }); }
   const B = { s: [158, 158], m: [330, 158], l: [330, 330] }; for (let i = 0; i < l2.length; i++) for (let j = 0; j < i; j++) { const a = l2[i], b = l2[j]; assert.ok(a.x >= b.x + B[b.size][0] || b.x >= a.x + B[a.size][0] || a.y >= b.y + B[b.size][1] || b.y >= a.y + B[a.size][1], `chevauchement ${i}/${j}`); }
+});
+
+const { Library } = require('../src/main/library');
+test('bibliothèque : copie, catégories, suppression sans toucher à l’original', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')), src = path.join(d, 'Plage à moi.jpg'), vid = path.join(d, 'mer.mp4'); fs.writeFileSync(src, 'image'); fs.writeFileSync(vid, 'video');
+  const image = { createFromPath: () => ({ getSize: () => ({ width: 735, height: 414 }), resize: () => ({ toJPEG: () => Buffer.from('v') }) }) }, o = { image, screenWidth: () => 1366, log: () => {} }, dir = path.join(d, 'fonds'), l = new Library(dir, o);
+  const v = await l.add([src, vid], 'Plage'); assert.equal(v.length, 2); const im = v.find((x) => !x.video), mv = v.find((x) => x.video); assert.equal(im.name, 'Plage à moi'); assert.ok(im.small && im.file !== src && fs.existsSync(im.file)); assert.equal(mv.file, vid);
+  l.move(im.id, 'Nature'); assert.equal(new Library(dir, o).list().find((x) => x.id === im.id).cat, 'Nature'); l.remove(im.id); l.remove(mv.id); assert.ok(!fs.existsSync(im.file)); assert.ok(fs.existsSync(src) && fs.existsSync(vid), 'les originaux restent');
+});
+test('fonds : chaque entrée a sa catégorie, cinq couleurs valides et son dessin', () => {
+  const W = require('../src/ui/lib/walls.json'), sh = fs.readFileSync(path.join(__dirname, '../src/ui/lib/shaders.js'), 'utf8'); assert.equal(new Set(W.map((w) => w.id)).size, W.length);
+  for (const w of W) { assert.ok(w.cat && new RegExp(`^  ${w.id}: \``, 'm').test(sh), w.id); for (const [n, p] of w.palettes) assert.ok(p.length === 5 && p.every((c) => /^#[0-9a-f]{6}$/.test(c)), w.id + ' ' + n); }
+  for (const p of require('../src/ui/photos/photos.json')) assert.ok(p.id && p.name && p.cat && p.by && p.src && fs.existsSync(path.join(__dirname, '../src/ui/photos', p.id + '.jpg')), p.id);
 });
