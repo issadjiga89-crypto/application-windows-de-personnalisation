@@ -99,3 +99,6 @@ Photos sous licence CC0, trouvées sur Wikimedia Commons :
 - [Toits de Manhattan](https://commons.wikimedia.org/wiki/File:740_Broadway,_New_York,_United_States_(Unsplash).jpg), Dinesh Boaz
 - [Pont illuminé](https://commons.wikimedia.org/wiki/File:Bay_Bridge_at_night_(Unsplash).jpg), Jan Senderek
 - [Pont au crépuscule](https://commons.wikimedia.org/wiki/File:Big_Sur,_Bixby_Creek_Bridge_(Unsplash_lbln7chS6g).jpg), James Donovan
+
+## Licence
+Tous droits réservés. Nacre est gratuite à installer et à utiliser ; copier, modifier ou redistribuer demande l'accord de l'auteur. Voir [LICENSE](LICENSE).

@@ -4,7 +4,7 @@
   "version": "1.6.0",
   "description": "Personnalisation complète de Windows 10 et 11 : dock en verre, recherche, centre de contrôle, fonds vivants et raccourcis clavier.",
   "author": "Nacre",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
