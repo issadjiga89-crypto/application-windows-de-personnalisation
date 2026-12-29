@@ -5,7 +5,7 @@ Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, 
 **[Télécharger Nacre pour Windows 10 et 11](https://github.com/issadjiga89-crypto/application-windows-de-personnalisation/releases/latest)**
 
 ## Utiliser
-Lance `Nacre-Installation-1.5.1.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+Lance `Nacre-Installation-1.6.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
 | Par défaut | Action |
 |---|---|
@@ -27,6 +27,7 @@ Lance `Nacre-Installation-1.5.1.exe`, puis « Activer Nacre ». **Ctrl + Alt + M
 - **Emplacements de fenêtres** : glisser une fenêtre tout en haut de l'écran, ou Ctrl + Alt + F.
 - **Widgets** : 16 modèles (`src/ui/lib/widgets.js`). Météo par Open-Meteo, monnaies par ExchangeRate-API, crypto par CoinGecko ; seule la ville saisie est transmise.
 - **Fonds** : 19 fonds animés (`src/ui/lib/shaders.js`), 23 photos libres et tes propres images, rangés par catégorie.
+- **Mises à jour** : Nacre lit la dernière version publiée sur GitHub, télécharge l'installeur, contrôle son empreinte SHA-256 et s'installe en silence (`src/main/updater.js`, Réglages > Général).
 - **Écran de veille** : automatique ou Ctrl + Alt + V, avec verrouillage de Windows en option.
 - **Icônes** : chaque application reçoit une tuile de même forme (`src/main/iconart.js`).
 - **Applications masquées** : les outils sensibles et accessoires de Windows sont cachés d'office (`src/main/filter.js`), modifiable dans Réglages > Applications.
@@ -39,6 +40,13 @@ Node 22 et le SDK .NET 8 sont nécessaires (Windows, Linux ou macOS).
     npm run dist
 
 `npm start` lance l'application. Hors de Windows, un faux système (`src/main/mock.js`) permet de travailler sur l'interface.
+
+## Publier une version
+1. Augmenter le numéro dans `package.json`, puis `npm run dist`.
+2. Créer une version GitHub avec l'étiquette `vX.Y.Z` et y joindre `dist/Nacre-Installation-X.Y.Z.exe`, sans le renommer.
+3. Une liste à puces sous un titre « Nouveautés » s'affiche dans les réglages de Nacre.
+
+Les brouillons et préversions sont ignorés. Nacre vérifie environ toutes les 6 heures.
 
 ## Organisation
 - `src/main` : fenêtres, dock, recherche, actions, raccourcis, réglages.

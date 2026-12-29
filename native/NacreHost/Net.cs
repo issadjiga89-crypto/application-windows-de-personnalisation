@@ -119,7 +119,8 @@ static class Net
         var p = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
         if (p == null) return new D { ["kind"] = "none", ["internet"] = false };
         var b = p.GetSignalBars(); bool w = p.IsWlanConnectionProfile;
-        return new D { ["kind"] = w ? "wifi" : p.IsWwanConnectionProfile ? "mobile" : "lan", ["name"] = p.ProfileName, ["bars"] = b != null ? (int)b.Value : 0, ["internet"] = p.GetNetworkConnectivityLevel() == Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess };
+        bool cher = false; try { var q = p.GetConnectionCost(); cher = q.NetworkCostType == Windows.Networking.Connectivity.NetworkCostType.Fixed || q.NetworkCostType == Windows.Networking.Connectivity.NetworkCostType.Variable; } catch { }
+        return new D { ["metered"] = cher || p.IsWwanConnectionProfile, ["kind"] = w ? "wifi" : p.IsWwanConnectionProfile ? "mobile" : "lan", ["name"] = p.ProfileName, ["bars"] = b != null ? (int)b.Value : 0, ["internet"] = p.GetNetworkConnectivityLevel() == Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess };
     }
     public static object State()
     {

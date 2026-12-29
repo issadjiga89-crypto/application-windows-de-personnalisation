@@ -7,6 +7,7 @@ const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { Config, DEFAULTS, clone } = require('./config');
 const { Native } = require('./native');
+const { Updater } = require('./updater');
 const { ACTIONS, ZONES, WINDOWS_PAGES } = require('./actions');
 const { score, calc, ENGINES, isUrl } = require('./search');
 const filter = require('./filter');
@@ -755,6 +756,7 @@ async function act(id, arg) {
     case 'sleep': return native.try('sleep');
     case 'restart': if (await confirmPower('Redémarrer', 'Enregistre ton travail avant de continuer.')) exec('shutdown.exe', ['/r', '/t', '0']); return;
     case 'shutdown': if (await confirmPower('Éteindre', 'Enregistre ton travail avant de continuer.')) exec('shutdown.exe', ['/s', '/t', '0']); return;
+    case 'update': openSettings('general'); return updRun(true);
     case 'quit': return app.quit();
     default: log('action inconnue', id);
   }
@@ -764,6 +766,43 @@ function peekTaskbar(ms = 10000) {
   if (c().general.taskbar !== 'hide') return;
   peek = true; native.try('taskbar', { hide: false }); if (alive(W.dock)) W.dock.hide();
   clearTimeout(peekT); peekT = setTimeout(() => { peek = false; if (c().enabled) { native.try('taskbar', { hide: c().general.taskbar === 'hide' }); showInactive(W.dock); } }, ms);
+}
+
+// ───────────────────────── Mises à jour ─────────────────────────
+let updater, installing = null, told = '', updAt = 0;
+const updAuto = () => c().general.updates === 'auto';
+/** Installée pour tous les utilisateurs, Nacre a besoin de l'accord de Windows : jamais sans un clic. */
+const ownFolder = () => { try { const f = path.join(path.dirname(process.execPath), '.nacre-essai'); fs.writeFileSync(f, ''); fs.unlinkSync(f); return true; } catch { return false; } };
+const updView = () => ({ ...updater.s, current: app.getVersion(), metered: !!(status.link && status.link.metered), failed: updater.failed() });
+function updTell(title, text) { note({ app: 'Nacre', icon: 'download', title, text, go: 'general' }); hud({ icon: 'download', text: title, sub: text, bell: true, note: { go: 'general' } }, 6000); }
+/** Vérifie, puis télécharge si c'est permis. `asked` : l'utilisateur vient de cliquer. */
+async function updRun(asked, get) {
+  if (!asked && c().general.updates === 'off') return; updAt = Date.now();
+  if (updater.s.phase !== 'ready' && !(get && updater.rel)) await updater.check();
+  if (!updater.rel) return;
+  const v = updater.rel.version, size = Math.round(updater.rel.size / 1e6), limited = !!(status.link && status.link.metered);
+  if (get || (updAuto() && !limited && !updater.failed())) await updater.download();
+  const ready = updater.s.phase === 'ready', key = v + ready; if (asked || told === key || updater.s.phase === 'error') return; told = key;
+  updTell(ready ? `Nacre ${v} est prête` : `Nacre ${v} est disponible`, ready ? (updAuto() && ownFolder() ? 'Clique pour l’installer, ou laisse-la s’installer pendant ton absence.' : 'Clique pour l’installer.') : limited ? `Connexion limitée : clique pour la télécharger (${size} Mo).` : 'Clique pour voir les nouveautés.');
+}
+/** Ferme Nacre et laisse l'installeur faire le reste. `reopen` : Nacre se rouvre ensuite. */
+function updInstall(reopen) {
+  if (!WIN || !app.isPackaged || installing || quitting) return false; const f = updater.take(); if (!f) return false;
+  installing = { f, args: ['--updated', '/S', ...(reopen ? ['--force-run'] : [])] }; log('mise à jour vers', updater.rel.version); if (reopen) app.quit(); return true;
+}
+/** Installation automatique : seulement si personne n'utilise le PC, et si rien n'est en cours. */
+async function updIdle() {
+  if (updater.s.phase === 'error' && Date.now() - updAt > 30 * 60000) return updRun(false);
+  if (Date.now() - updAt > 6 * 3600000) return updRun(false);
+  if (updater.s.phase !== 'ready' || !updAuto() || updater.failed() || powerMonitor.getSystemIdleTime() < 600 || (fg && fg.fullscreen) || (lastMedia && lastMedia.playing) || timer.view().state === 'run' || powerMonitor.isOnBatteryPower() || !ownFolder()) return;
+  if (veille.length && c().veille.lock) { await native.try('lock'); await sleep(900); }
+  updInstall(true);
+}
+function startUpdates() {
+  updater = new Updater({ dir: path.join(app.getPath('userData'), 'maj'), version: app.getVersion(), fetch: (u, o) => require('electron').net.fetch(u, o), log: (l) => log('mise à jour', l), change: () => { send(W.settings, 'update', updView()); if (updater && updater.s.phase !== startUpdates.was) { startUpdates.was = updater.s.phase; refreshTray(); } } });
+  const r = updater.begin();
+  if (r) setTimeout(() => (r === 'ok' ? updTell(`Nacre ${app.getVersion()} est installée`, 'Tout est à jour.') : updTell('La mise à jour n’a pas abouti', 'Clique pour réessayer.')), 5000);
+  if (WIN && app.isPackaged) { setTimeout(() => updRun(false), 45000); setInterval(updIdle, 60000); }
 }
 
 // ───────────────────────── Écran de veille ─────────────────────────
@@ -854,7 +893,7 @@ function refreshTray() {
     { label: 'Réglages de Nacre', click: () => openSettings() },
     { label: c().enabled ? 'Désactiver et revenir à Windows' : 'Activer Nacre', click: () => setConfig({ enabled: !c().enabled, welcomed: true }) },
     { type: 'separator' }, { label: 'Rouvrir toutes les fenêtres réduites', click: restoreAll }, { label: 'Montrer la barre des tâches (20 s)', click: () => peekTaskbar(20000) },
-    { type: 'separator' }, { label: 'Quitter Nacre', click: () => app.quit() }
+    { type: 'separator' }, updater && updater.s.phase === 'ready' ? { label: `Installer Nacre ${updater.rel.version}`, click: () => updInstall(true) } : { label: 'Rechercher une mise à jour', click: () => act('update') }, { label: 'Quitter Nacre', click: () => app.quit() }
   ]));
 }
 
@@ -934,8 +973,10 @@ const api = {
   'capsule-mouse': (v) => { if (alive(W.capsule)) W.capsule.setIgnoreMouseEvents(!v, { forward: true }); },
   'capsule-boot': () => ({ media: lastMedia, timer: timer.view() }),
   notes: () => ({ ok: notesOk, list: allNotes().map(withIcon) }),
+  update: () => updView(), 'update-check': async () => { await updRun(true); return updView(); }, 'update-get': async () => { await updRun(true, true); return updView(); }, 'update-install': () => updInstall(true),
+  'update-page': () => openUri('https://github.com/issadjiga89-crypto/application-windows-de-personnalisation/releases/latest'),
   'note-clear': async (id) => { if (!id) { notes = []; winNotes = []; await native.try('notifClear', { id: 0 }); } else if (String(id).startsWith('n')) notes = notes.filter((x) => x.id !== id); else { winNotes = winNotes.filter((x) => x.id !== id); await native.try('notifClear', { id }); } pushNotes(); },
-  'note-open': (n) => { const a = n && n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()); closeOverlay(false); if (n && n.folder) return api.folder(n.folder); if (a) { const w = wins.find((x) => matches(a, x)); return w ? activate(w) : launch(a); } },
+  'note-open': (n) => { if (n && n.go === 'general') { closeOverlay(false); return openSettings('general'); } const a = n && n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()); closeOverlay(false); if (n && n.folder) return api.folder(n.folder); if (a) { const w = wins.find((x) => matches(a, x)); return w ? activate(w) : launch(a); } },
   start: async () => ({ pins: startPins().map(appView), recents: c().start.recents ? await recents() : [], user: require('os').userInfo().username }),
   'start-pin': ({ id, on }) => { const l = startPins().map((a) => a.id).filter((x) => x !== id); setConfig({ start: { pins: on ? [...l, id].slice(0, 24) : l } }); },
   layout: async ({ i, j }) => { const h = fg && fg.app ? fg.hwnd : 0; await closeOverlay(false); if (h) return useLayout(h, i, j); hud({ icon: 'window', text: 'Aucune fenêtre active' }); },
@@ -1014,6 +1055,7 @@ app.whenReady().then(async () => {
   fs.rm(path.join(app.getPath('userData'), 'icones-2'), { recursive: true, force: true }, () => {});
   library = new Library(path.join(app.getPath('userData'), 'fonds'), { image: nativeImage, screenWidth: () => disp().bounds.width * disp().scaleFactor, log });
   feeds = new Feeds((u, o) => require('electron').net.fetch(u, o), (l) => log('données', l)); loadWidgets();
+  startUpdates();
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
   native.on('dead', () => dialog.showErrorBox('Nacre', 'Le moteur natif ne démarre pas. Vérifie que ton antivirus n’a pas bloqué NacreHost.exe, puis relance Nacre.'));
@@ -1039,7 +1081,7 @@ app.whenReady().then(async () => {
   });
   native.start();
   try { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '../ui/icon.png')).resize({ width: 32, height: 32 })); tray.setToolTip('Nacre'); tray.on('click', () => openSettings()); refreshTray(); } catch (e) { log('zone de notification', e.message); }
-  if (!c().welcomed || !process.argv.includes('--demarrage')) openSettings();
+  if (!c().welcomed || !(process.argv.includes('--demarrage') || process.argv.includes('--updated'))) openSettings();
 
   const relayout = () => { clearTimeout(relayout.t); relayout.t = setTimeout(() => apply().catch((e) => log(e.stack)), 500); };
   screen.on('display-added', relayout); screen.on('display-removed', relayout);
@@ -1057,11 +1099,14 @@ app.whenReady().then(async () => {
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, startVeille, stopVeille, veille: () => veille, library, timer, note, say, hud });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, startVeille, stopVeille, veille: () => veille, library, timer, updater, updRun, updInstall, updIdle, note, say, hud });
 });
 app.on('before-quit', (e) => {
-  if (quitting) return; e.preventDefault(); quitting = true;
+  if (quitting) return; e.preventDefault();
+  // Une version déjà téléchargée s'installe quand on quitte Nacre
+  if (!installing && updater && updater.s.phase === 'ready' && updAuto() && !updater.failed() && ownFolder()) updInstall(false);
+  quitting = true;
   globalShortcut.unregisterAll(); if (cfg) cfg.save();
   for (const w of all()) w.destroy();
-  (native ? native.stop() : Promise.resolve()).finally(() => app.exit(0));
+  (native ? native.stop() : Promise.resolve()).finally(() => { if (installing) try { spawn(installing.f, installing.args, { detached: true, stdio: 'ignore' }).on('error', (x) => log('installeur', x.message)).unref(); } catch (x) { log('installeur', x.message); } setTimeout(() => app.exit(0), installing ? 250 : 0); });
 });

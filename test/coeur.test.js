@@ -92,3 +92,26 @@ test('icônes de Windows : doublons écartés, clés stables', () => {
   assert.deepEqual(l.map((x) => [x.key, x.name]), [['onedrive', 'OneDrive'], ['steam', 'Steam'], ['win:S:9', 'Retirer le périphérique en toute sécurité'], ['onedrive#2', 'Travail'], ['outil', 'Outil']]);
   const flat = (m) => m.flatMap((i) => (!i ? [] : i.sub ? flat(i.sub) : [i])); for (const i of flat([...winx(), ...taskbar(true)])) { assert.ok(i.t && i.act, JSON.stringify(i)); if (i.act[0] === 'open-win') assert.ok(OPEN[i.act[1]]); }
 });
+
+const { Updater, newer, news, parse } = require('../src/main/updater'); const http = require('node:http'); const crypto = require('node:crypto');
+test('mises à jour : versions comparées, seules les publications sûres sont acceptées', () => {
+  assert.ok(newer('1.10.0', '1.9.9')); assert.ok(newer('v2.0.0', '1.9.9')); for (const [a, b] of [['1.5.1', '1.5.1'], ['1.5.0', '1.5.1'], ['1.6.0-beta', '1.5.1'], ['', '1.0.0'], ['x', '1.0.0']]) assert.ok(!newer(a, b), a);
+  const F = 'https://github.com/issadjiga89-crypto/application-windows-de-personnalisation/releases/download/', a = { name: 'Nacre-Installation-1.6.0.exe', state: 'uploaded', size: 10, digest: 'sha256:' + 'a'.repeat(64), browser_download_url: F + 'v1.6.0/Nacre-Installation-1.6.0.exe' }, r = { tag_name: 'v1.6.0', assets: [a], body: '# T\n## Nouveautés de la 1.6\n- **Un**\n- Deux\n## Autre\n- Non' };
+  assert.deepEqual([parse(r).version, parse(r).news], ['1.6.0', ['Un', 'Deux']]); assert.deepEqual(news(''), []);
+  for (const x of [{ digest: null }, { digest: 'sha256:zz' }, { state: 'new' }, { name: 'Autre.exe' }, { size: 9e9 }, { browser_download_url: 'https://exemple.com/Nacre-Installation-1.6.0.exe' }]) assert.equal(parse({ ...r, assets: [{ ...a, ...x }] }), null, JSON.stringify(x));
+  assert.equal(parse({ ...r, draft: true }), null); assert.equal(parse({ ...r, prerelease: true }), null); assert.equal(parse(null), null);
+});
+test('mises à jour : téléchargement coupé puis repris, fichier modifié refusé', async (t) => {
+  const data = crypto.randomBytes(900000), dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')), 'maj'), seen = []; let mode = 'coupe', bad = false, base;
+  const srv = http.createServer((q, s) => {
+    if (q.url === '/api') return s.end(JSON.stringify({ tag_name: 'v1.6.0', assets: [{ name: 'Nacre-Installation-1.6.0.exe', state: 'uploaded', size: data.length, digest: 'sha256:' + crypto.createHash('sha256').update(data).digest('hex'), browser_download_url: base + 'f/x.exe' }] }));
+    seen.push(q.headers.range || ''); const from = +(/=(\d+)-/.exec(q.headers.range || '') || [0, 0])[1]; s.writeHead(from ? 206 : 200);
+    if (mode === 'coupe') { s.write(data.subarray(0, 300000)); return setTimeout(() => s.destroy(), 60); } const d = Buffer.from(data.subarray(from)); if (bad) d[5] ^= 1; s.end(d);
+  }); t.after(() => { srv.close(); srv.closeAllConnections(); }); await new Promise((r) => srv.listen(0, r)); base = `http://127.0.0.1:${srv.address().port}/`;
+  const mk = (v = '1.5.1') => new Updater({ dir, version: v, fetch, api: base + 'api', files: base + 'f/', stall: 3000 }); let u = mk();
+  assert.equal((await u.check()).phase, 'available'); assert.deepEqual([(await u.download()).phase, u.s.err], ['error', 'download']); assert.equal(fs.statSync(u.file() + '.part').size, 300000);
+  mode = 'ok'; assert.equal((await u.download()).phase, 'ready'); assert.equal(seen[1], 'bytes=300000-'); assert.ok(fs.readFileSync(u.file()).equals(data));
+  assert.equal(u.take(), u.file()); assert.equal(mk().begin(), 'echec'); u = mk(); await u.check(); assert.ok(u.failed());
+  fs.appendFileSync(u.file(), 'x'); u.set({ phase: 'ready' }); assert.equal(u.take(), null, 'fichier modifié après coup'); await u.check(); bad = true; assert.equal((await u.download()).phase, 'error'); assert.ok(!fs.existsSync(u.file()) && !fs.existsSync(u.file() + '.part'));
+  const n = mk('1.6.0'); assert.deepEqual([n.begin(), n.begin()], ['ok', null]); assert.equal((await n.check()).phase, 'none'); srv.close(); srv.closeAllConnections(); assert.deepEqual([(await n.check()).phase, n.s.err], ['error', 'check']);
+});

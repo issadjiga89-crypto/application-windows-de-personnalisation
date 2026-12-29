@@ -69,6 +69,21 @@ function wallCards(w) {
     M.map((m) => `<div class="wp ${on(m.file)}"><button class="im" data-img="${esc(m.file)}" aria-label="${esc(m.name)}">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : m.video ? `<video src="${esc(m.url)}" preload="metadata" muted></video>` : `<img src="${esc(m.url)}" alt="" loading="lazy">`}</button><b>${esc(m.name)}</b><small>${m.small ? `Petite image (${m.w} px), un peu floue en plein écran` : esc(m.cat)}</small><span class="wmv"><select data-mcat="${m.id}" aria-label="Catégorie de ${esc(m.name)}">${[...CATS, 'Mes images'].map((c) => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><button data-mdel="${m.id}" title="Retirer de Nacre" aria-label="Retirer">${icon('trash', 16)}</button></span></div>`).join('') +
     `<button class="wp" data-madd><span class="im"><span class="add">${icon('plus', 28)}</span></span><b>Ajouter des images</b><small>${cat === 'Tout' || cat === 'Mes images' ? 'Une ou plusieurs, photos ou vidéos' : `Rangées dans « ${esc(cat)} »`}</small></button>`;
 }
+// ── Mises à jour ──
+let upd = { phase: 'idle' }; const mo = (n) => Math.round((n || 0) / 1e6);
+function updRow() {
+  const u = upd, p = u.phase, v = u.version, b = (k, t, pri) => `<button class="btn ${pri ? 'pri' : ''}" data-upd="${k}">${t}</button>`, day = u.at ? new Date(u.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const [t, s, c] = {
+    checking: ['Recherche en cours…', '', ''], none: ['Nacre est à jour', `Version ${u.current}, vérifiée à ${day}.`, b('check', 'Vérifier')],
+    available: [`Nacre ${v} est disponible`, u.failed ? 'La dernière installation n’a pas abouti.' : u.metered ? `Connexion limitée : le téléchargement (${mo(u.size)} Mo) attend ton accord.` : `${mo(u.size)} Mo à télécharger.`, b('get', 'Télécharger', 1)],
+    downloading: [`Téléchargement de Nacre ${v}`, `${mo(u.got)} Mo sur ${mo(u.size)}`, `<progress max="${u.size}" value="${u.got || 0}" aria-label="Avancement"></progress>`],
+    ready: [`Nacre ${v} est prête`, 'Nacre se ferme, s’installe et se rouvre toute seule. Tes réglages sont gardés.', b('install', 'Installer maintenant', 1)],
+    error: [u.err === 'download' ? 'Le téléchargement s’est arrêté' : 'Vérification impossible', u.err === 'download' ? 'Il reprendra là où il en était.' : 'Vérifie ta connexion à Internet.', b(u.err === 'download' ? 'get' : 'check', 'Réessayer', 1)]
+  }[p] || ['Version installée', `Nacre ${boot.version}`, b('check', 'Vérifier')];
+  return row(t, s, c) + ((u.news || []).length && ['available', 'downloading', 'ready'].includes(p) ? `<div class="row news"><div><b>Nouveautés</b><ul>${u.news.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div><button class="btn" data-upd="page">Voir la page</button></div>` : '');
+}
+const updDraw = (u) => { if (u) upd = u; const e = $('#upd'); if (e) e.innerHTML = updRow(); };
+on('update', updDraw); api('update').then(updDraw);
 const PAGES = {
   accueil: () => head('Ton bureau', cfg().enabled ? 'Nacre est active. Chaque réglage s’applique tout de suite, et tout redevient comme avant quand tu la désactives.' : 'Nacre est désactivée : tu vois ici ce qu’elle donnera. Active-la avec l’interrupteur en bas à gauche.') + mini() +
     h2('Ambiances') + `<div class="gal">${AMB.map((a, i) => `<button class="wp" data-amb="${i}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}'></canvas></span><b>${a.n}</b><small>${a.d}</small></button>`).join('')}</div>` +
@@ -104,6 +119,7 @@ const PAGES = {
   raccourcis: () => head('Raccourcis clavier', 'Associe n’importe quelle combinaison à une action, une application, un site, une commande ou un texte.') + `<div class="btns" style="margin-bottom:14px"><button class="btn pri" data-add>Ajouter un raccourci</button></div>${cfg().shortcuts.length ? `<div class="rows">${cfg().shortcuts.map(scRow).join('')}</div>` : '<div class="note">Aucun raccourci pour l’instant.</div>'}` +
     h2('Touche Windows', 'shortcuts') + rows(sel('general.winTap', 'Appui seul sur la touche Windows', 'Remplace le menu Démarrer. Les combinaisons comme Win + E continuent de fonctionner.', [['start', 'Menu de Nacre'], ['none', 'Menu de Windows'], ['launchpad', 'Toutes les applications'], ['spotlight', 'Recherche'], ['control', 'Centre de contrôle']])) + '<div class="note"><b>Sortie de secours :</b> Ctrl + Alt + Maj + Q quitte Nacre et remet Windows en état, à tout moment.</div>',
   general: () => head('Général', 'Démarrage, barre des tâches et sauvegarde de tes réglages.') + rows(sw('general.autostart', 'Lancer Nacre au démarrage', ''), seg('general.taskbar', 'Barre des tâches Windows', 'Masquée, elle reste accessible 10 secondes depuis le menu Nacre.', [['hide', 'Masquer'], ['keep', 'Garder']]), sw('general.hud', 'Bulles d’information', 'Volume, luminosité et fond d’écran quand tu utilises un raccourci.')) +
+    h2('Mises à jour') + '<div class="rows" id="upd">' + updRow() + '</div>' + '<div class="rows" style="margin-top:12px">' + seg('general.updates', 'Nouvelles versions', 'Automatiques : téléchargées dès leur sortie, puis installées quand tu n’utilises pas le PC ou quand tu quittes Nacre.', [['auto', 'Automatiques'], ['ask', 'Me prévenir'], ['off', 'Jamais']]) + '</div><div class="note">Nacre interroge seulement sa page GitHub et n’y envoie rien sur toi. Chaque fichier est contrôlé avant d’être installé. Sur une connexion limitée, rien n’est téléchargé sans ton accord.</div>' +
     h2('Profil') + rows(row('Sauvegarder ou partager', 'Un fichier .nacre contient tous tes réglages, raccourcis compris.', '<div class="btns"><button class="btn" data-exp>Exporter</button><button class="btn" data-imp>Importer</button></div>'), row('Tout réinitialiser', 'Remet tous les réglages d’origine, y compris les icônes du dock.', '<button class="btn" data-reset="">Réinitialiser</button>')) +
     h2('Dépannage') + rows(row('Journal', 'Utile si quelque chose ne marche pas.', '<button class="btn" data-log>Ouvrir le journal</button>'), row('Quitter', 'Remet la barre des tâches et ton fond d’écran.', '<button class="btn" data-quit>Quitter Nacre</button>')) + `<p class="lead" style="margin-top:23px">Nacre ${boot.version}</p>`
 };
@@ -200,6 +216,7 @@ root.addEventListener('click', async (e) => {
   if ('reset' in d) { if (!d.reset && !t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Confirmer'; setTimeout(() => { if (t.isConnected) { delete t.dataset.sure; t.textContent = 'Réinitialiser'; } }, 3500); return; } await api('reset', d.reset || null); render(false); return toast('Réglages d’origine rétablis'); }
   if ('exp' in d) { if (await api('export-config')) toast('Profil exporté'); return; }
   if ('imp' in d) { const r = await api('import-config'); if (r) { render(false); toast(r === 'ok' ? 'Profil importé' : 'Ce fichier n’est pas un profil Nacre'); } return; }
+  if (d.upd) { if (d.upd === 'page') return api('update-page'); if (d.upd === 'install') { t.disabled = true; if (!(await api('update-install'))) { t.disabled = false; toast('Installation impossible pour l’instant'); } return; } return updDraw(await api('update-' + d.upd)); }
   if ('log' in d) return api('open-log'); if ('quit' in d) return api('act', { id: 'quit' });
 });
 let pend = {}, pt; const live = (p, v) => { put(p, v); }; // l'aperçu suit immédiatement

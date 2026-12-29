@@ -41,7 +41,7 @@ const DEFAULTS = {
     { id: 's12', keys: 'Ctrl+Alt+N', action: 'notifications', arg: '' },
     { id: 's13', keys: 'Ctrl+Alt+V', action: 'veille', arg: '' }
   ],
-  general: { autostart: false, taskbar: 'hide', hud: true, winTap: 'start', winX: true, nightStrength: 50 }
+  general: { autostart: false, updates: 'auto', taskbar: 'hide', hud: true, winTap: 'start', winX: true, nightStrength: 50 }
 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);

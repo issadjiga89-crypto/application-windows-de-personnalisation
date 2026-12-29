@@ -55,6 +55,7 @@ const ACTIONS = [
   { id: 'sleep', label: 'Mettre en veille', group: 'Alimentation', icon: 'moon' },
   { id: 'restart', label: 'Redémarrer', group: 'Alimentation', icon: 'restart', confirm: true },
   { id: 'shutdown', label: 'Éteindre', group: 'Alimentation', icon: 'power', confirm: true },
+  { id: 'update', label: 'Rechercher une mise à jour', group: 'Nacre', icon: 'download' },
   { id: 'quit', label: 'Quitter Nacre', group: 'Nacre', icon: 'close' }
 ];
 /** Pages des paramètres Windows proposées dans la recherche. */
