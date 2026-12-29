@@ -4,6 +4,24 @@ Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, 
 
 **[Télécharger Nacre pour Windows 10 et 11](https://github.com/issadjiga89-crypto/application-windows-de-personnalisation/releases/latest)**
 
+![Le bureau Nacre : barre, dock et widgets en verre](docs/images/bureau.jpg)
+
+| Menu démarrer | Centre de contrôle |
+|---|---|
+| ![Menu démarrer](docs/images/menu-demarrer.jpg) | ![Centre de contrôle](docs/images/centre-de-controle.jpg) |
+| **Widgets** | **Capsule** |
+| ![Widgets](docs/images/widgets.jpg) | ![Capsule de musique](docs/images/capsule.jpg) |
+
+**Quatre docks : classique, compact, îlots et pleine largeur**
+
+![Les quatre docks](docs/images/docks.jpg)
+
+**42 fonds d'écran, animés ou photos**
+
+![Neuf des fonds d'écran](docs/images/fonds.jpg)
+
+*Interface réelle de Nacre, avec des applications et des données d'exemple.*
+
 ## Utiliser
 Lance `Nacre-Installation-1.6.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
