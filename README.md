@@ -2,6 +2,8 @@
 
 Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, recherche, centre de contrôle, fonds d'écran vivants, animations de fenêtres et raccourcis clavier.
 
+**[Télécharger Nacre pour Windows 10 et 11](https://github.com/issadjiga89-crypto/application-windows-de-personnalisation/releases/latest)**
+
 ## Utiliser
 Lance `Nacre-Installation-1.5.1.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
