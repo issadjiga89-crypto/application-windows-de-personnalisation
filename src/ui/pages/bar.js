@@ -52,4 +52,5 @@ on('shown', async ({ v, over: o, shot }) => {
 });
 on('fg', (f) => { C.fg = f; draw(); }); on('dock', (m) => { setModel(m); draw(); }); on('status', (s) => { status = s; draw(); }); on('media', (m) => { media = m; draw(); }); on('overlay', (v) => { open = v; draw(); });
 battery((b) => { bat = b; draw(); });
+{ const ro = new ResizeObserver(() => { G.settle(); }); ro.observe($('#left')); ro.observe($('#right')); }
 ready = true; surface(); draw();

@@ -2,7 +2,7 @@ import { $, api, on, start, store } from '../lib/page.js';
 import { icon, art, LOGO, esc } from '../lib/icons.js';
 import { C, setModel, appName, MENUS, shownMenus } from '../lib/menus.js';
 import { net, btOn, volIcon, batHtml, battery } from '../lib/status.js';
-const wrap = $('#wrap'), dock = $('#dock'), start0 = $('#start'), folders = $('#folders'), stat = $('#stat'), clockEl = $('#clock'), appm = $('#appm'), tip = $('#tip'), els = new Map(); let model, G, shown = true, ptr = null, over = false, sizes = new Map(), raf = 0, drag = null, rt, hot = null, status = {}, bat = null, S0 = 50, rest = null;
+const wrap = $('#wrap'), dock = $('#dock'), start0 = $('#start'), folders = $('#folders'), stat = $('#stat'), clockEl = $('#clock'), appm = $('#appm'), tip = $('#tip'), els = new Map(); let model, G, shown = true, ptr = null, over = false, sizes = new Map(), raf = 0, drag = null, rt, hot = null, status = {}, bat = null, S0 = 0, rest = null;
 const dims = () => store.scene.dims || { layout: 'classic', s: cfg().size, t: cfg().size + 22, gap: cfg().gap }, lay = () => dims().layout;
 const cfg = () => store.scene.config.dock, vert = () => cfg().position !== 'bottom';
 const merged = () => store.scene.barMode === 'dock'; let openV = null;
@@ -39,7 +39,9 @@ function zone() { if (!over || !rest) rest = { w: wrap.offsetWidth, h: wrap.offs
 /** Taille des icônes : celle des réglages, ou moins si tout ne tient pas dans l'écran. */
 function size(items) {
   const n = items.filter((i) => !i.sep).length, sp = cfg().spacing, fixed = (vert() ? 0 : stat.offsetWidth + clockEl.offsetWidth + appm.offsetWidth) + 130 + items.filter((i) => i.sep).length * (7 + sp), room = (vert() ? innerHeight : innerWidth) - fixed;
-  S0 = Math.max(22, Math.min(dims().s, Math.floor(room / Math.max(1, n) - sp))); document.documentElement.style.setProperty('--s', S0 + 'px');
+  const s = Math.max(22, Math.min(dims().s, Math.floor(room / Math.max(1, n) - sp))); if (s === S0) return; S0 = s; document.documentElement.style.setProperty('--s', S0 + 'px');
+  // Hors survol, la nouvelle taille s'applique d'un coup : l'effet loupe ne sert qu'à la souris
+  if (!over) { sizes.clear(); for (const e of els.values()) e.style.setProperty('--w', S0 + 'px'); }
 }
 /** Une plaque de verre par bloc, ou une seule sur toute la largeur. */
 function surfaces() {
@@ -113,6 +115,8 @@ addEventListener('contextmenu', (e) => {
   api('menu', p === 'bottom' ? { items: m, x: r.x + r.width / 2, y: wrap.getBoundingClientRect().y - 10, up: true, side: 'center' } : { items: m, x: p === 'left' ? r.right + 16 : r.x - 16, y: r.y, side: p === 'left' ? 'start' : 'end' });
 });
 for (const b of [stat, clockEl]) b.addEventListener('mousedown', (e) => { const t = b === clockEl ? clockEl : e.target.closest('button'); if (!t || e.button) return; if (t.dataset.tr) { const y = status.tray[+t.dataset.tr]; return api('tray-click', { hwnd: y.hwnd, uid: y.uid, how: 'left' }); } if (t.dataset.o === 'notifs') return api('act', { id: 'notifications' }); const r = t.getBoundingClientRect(); api('popover', { view: b === clockEl ? 'calendar' : t.dataset.o, data: { x: r.left + r.width / 2 } }); });
+// Avec un fond fixe, rien d'autre ne redessine le verre : on suit chaque changement de taille des blocs
+{ const ro = new ResizeObserver(() => { G.settle(); }); for (const b of [wrap, ...wrap.children]) ro.observe(b); }
 appm.addEventListener('mousedown', (e) => {
   const t = e.target.closest('button'); if (!t || e.button) return; if (openV === 'menu') return api('close'); const r = t.getBoundingClientRect(), items = t.dataset.mm === 'logo' ? MENUS.logo() : [...shownMenus().map((m) => ({ t: m, sub: MENUS[m]() })), ...(C.fg && C.fg.app ? [0, ...MENUS.app()] : [])];
   api('menu', { items, x: r.x, y: wrap.getBoundingClientRect().y - 10, up: true, side: 'start' });
