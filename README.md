@@ -101,4 +101,4 @@ Photos sous licence CC0, trouvées sur Wikimedia Commons :
 - [Pont au crépuscule](https://commons.wikimedia.org/wiki/File:Big_Sur,_Bixby_Creek_Bridge_(Unsplash_lbln7chS6g).jpg), James Donovan
 
 ## Licence
-Tous droits réservés. Nacre est gratuite à installer et à utiliser ; copier, modifier ou redistribuer demande l'accord de l'auteur. Voir [LICENSE](LICENSE).
+© 2026 Issa Djiga. Tous droits réservés. Nacre est gratuite à installer et à utiliser ; copier, modifier ou redistribuer demande l'accord de l'auteur. Voir [LICENSE](LICENSE).
