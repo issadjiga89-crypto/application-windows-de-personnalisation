@@ -21,7 +21,8 @@ addEventListener('mousemove', (e) => { if (drag) return move(e); hover(!!documen
 wl.addEventListener('mousedown', (e) => {
   const it = of(e.target); if (!it || e.button) return; const f = e.target.closest('input, textarea');
   if (f) { if (document.activeElement !== f) { api('widgets-type', true); setTimeout(() => f.focus(), 60); } return; } if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  if (e.target.closest('button')) return; const w = els.get(it.id), r = w.getBoundingClientRect(); drag = { it, e: w, dx: e.clientX - r.x, dy: e.clientY - r.y, x0: e.clientX, y0: e.clientY, w: r.width, h: r.height, on: false };
+  // Un bouton sert aussi de poignée : sans bouger c'est un clic, en glissant on déplace le widget
+  const w = els.get(it.id), r = w.getBoundingClientRect(); drag = { it, e: w, dx: e.clientX - r.x, dy: e.clientY - r.y, x0: e.clientX, y0: e.clientY, w: r.width, h: r.height, on: false };
 });
 /** Déplacement avec alignement sur les autres widgets. */
 function move(e) {
@@ -34,7 +35,8 @@ function move(e) {
   gx.classList.toggle('on', lx !== null); gy.classList.toggle('on', ly !== null); if (lx !== null) gx.style.left = lx + 'px'; if (ly !== null) gy.style.top = ly + 'px';
   d.it.x = Math.round(x); d.it.y = Math.round(y); d.e.style.left = d.it.x + 'px'; d.e.style.top = d.it.y + 'px'; G.kick(200);
 }
-addEventListener('mouseup', (e) => { const d = drag; drag = null; if (!d) return; gx.classList.remove('on'); gy.classList.remove('on'); if (d.on) { d.e.classList.remove('drag'); api('widget-set', { id: d.it.id, patch: { x: d.it.x, y: d.it.y } }); G.settle(); hover(d.e.contains(document.elementFromPoint(e.clientX, e.clientY))); } });
+let glisse = 0; addEventListener('click', (e) => { if (Date.now() - glisse < 250) { glisse = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener('mouseup', (e) => { const d = drag; drag = null; if (!d) return; if (d.on) glisse = Date.now(); gx.classList.remove('on'); gy.classList.remove('on'); if (d.on) { d.e.classList.remove('drag'); api('widget-set', { id: d.it.id, patch: { x: d.it.x, y: d.it.y } }); G.settle(); hover(d.e.contains(document.elementFromPoint(e.clientX, e.clientY))); } });
 wl.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-do]'), it = of(e.target); if (!b || !it) return; const d = b.dataset, n = new Date().toLocaleDateString('fr-CA');
   if (d.do === 'pro-page') return api('goto-pro'); if (d.do === 'pro' && byType(it.type).click) { await byType(it.type).click(it, d, { api, save: (x) => save(it, x), timer: async (o) => { timer = await api('timer', o); paint(); } }); return; }
@@ -69,7 +71,7 @@ function shut(i) { turn++; hits = []; if (box) { box.remove(); box = null; } for
 function list(i) {
   const e = i.closest('.wd'), q = i.value.trim(); if (!hits.length && !q) { if (box) { box.remove(); box = null; G.settle(); } return; }
   if (!box) { box = document.createElement('div'); box.className = 'nu-r'; box.dataset.glass = 'pan'; i.closest('.nu-s').after(box); e.style.zIndex = 60; G.kick(400); }
-  const r = i.closest('.nu-s').getBoundingClientRect(), bas = innerHeight - 96 - r.bottom, haut = bas < 210 && r.top > bas + 90; box.classList.toggle('haut', haut); box.style.maxHeight = Math.max(150, Math.min(372, haut ? r.top - 50 : bas)) + 'px';
+  const r = i.closest('.nu-s').getBoundingClientRect(), bas = innerHeight - 96 - r.bottom, haut = bas < 210 && r.top > bas + 90; box.classList.toggle('haut', haut); box.style.maxHeight = Math.max(150, Math.min(372, haut ? r.top - 46 : bas)) + 'px'; box.style.bottom = haut ? box.offsetParent.getBoundingClientRect().bottom - r.top + 8 + 'px' : '';
   box.innerHTML = hits.map((x, k) => `<button class="${k === pick ? 'sel' : ''}" data-hit="${k}"><i>${pic(x)}</i><span><b>${esc(x.title)}</b><small>${esc(x.sub || '')}</small></span></button>`).join('') || '<p>Aucun résultat</p>'; box.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); G.settle();
 }
 async function find(i) {

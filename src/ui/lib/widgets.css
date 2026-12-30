@@ -28,3 +28,5 @@
 .w-sem { display: flex; justify-content: space-between; margin: auto -5px -3px; } .w-sem span { padding: 4px 9px; border-radius: 9px; font-size: 11.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; } .w-sem .on { background: #fff; color: #14203a; text-shadow: none; } .enc .w-sem .on { background: #14203a; color: #fff; }
 #wl > .wd:not(.drag) { transition: left .4s var(--out), top .4s var(--out); }
 .w-ac { color: var(--accent); filter: brightness(1.25); } .enc .w-ac, .wd.light .w-ac { filter: brightness(.78) saturate(1.15); }
+/* La liste de recherche passe devant l'heure et les autres widgets : rien ne doit se lire à travers */
+.wd.nu .nu-r { background: linear-gradient(rgba(30,54,108,.985), rgba(13,28,64,.985)) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.17), 0 14px 38px rgba(2,8,26,.4); }

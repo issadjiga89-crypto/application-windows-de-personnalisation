@@ -13,4 +13,6 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; back
 /* Tant que la carte graphique n'a rien dessiné, un fond opaque remplace le verre : le texte reste lisible */
 html:not(.verre) [data-glass]:not([data-glass="bar"]) { background: rgba(16,30,56,.95); } html.light:not(.verre) [data-glass]:not([data-glass="bar"]) { background: rgba(246,243,248,.95); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Un champ de texte montre déjà son curseur : pas de cadre coloré autour */
+input:not([type=range], [type=checkbox], [type=radio], [type=color]):focus-visible, textarea:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
