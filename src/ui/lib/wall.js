@@ -42,6 +42,14 @@ export const palette = (w) => {
   return p.flatMap(hex);
 };
 
+/** Sans 3D (carte ancienne, bureau à distance, pilote qui redémarre) : le même fond en image fixe, jamais un écran noir. */
+export function fixe(cv, s) {
+  const w = s.config.wallpaper, d = walls.find((x) => x.id === w.id), url = w.kind === 'file' ? s.fileUrl : '', film = /\.(mp4|webm|mkv|mov)$/i.test(url), b = document.body; cv.style.visibility = 'hidden';
+  let v = document.getElementById('film'); if (!film) { if (v) v.remove(); } else { if (!v) { v = document.createElement('video'); v.id = 'film'; v.muted = v.loop = v.autoplay = true; v.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:cover'; b.prepend(v); } if (v.src !== url) v.src = url; }
+  const p = w.palette || (d ? d.palettes[0][1] : ['#0a1630', '#16305e', '#2f5fae']);
+  b.style.background = url && !film ? `url("${url.replace(/["\\]/g, encodeURIComponent)}") center/cover, #07050d` : `${d && !d.pro && !w.palette ? `url("../thumbs/${d.id}.jpg") center/cover, ` : ''}linear-gradient(160deg, ${p.join(', ')})`;
+}
+
 /** Dessine le fond choisi dans le framebuffer courant, cadré sur une portion d'écran. */
 export class Wall {
   constructor(gl) { this.gl = gl; this.progs = {}; this.tex = null; this.size = [1, 1]; this.url = ''; this.ready = false; }

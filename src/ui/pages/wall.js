@@ -1,9 +1,9 @@
-import { Wall, Pace, quad, setWalls, timeOf } from '../lib/wall.js';
+import { Wall, Pace, quad, setWalls, timeOf, fixe } from '../lib/wall.js';
 const cv = document.getElementById('gl'); let gl, wall, s, raf = 0, last = 0, dirty = true, pace, slow = 0, soft = 1;
 const wake = () => { if (!raf) raf = requestAnimationFrame(loop); }, touch = () => { dirty = true; wake(); };
-const init = () => { gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); quad(gl); pace = new Pace(gl); wall = new Wall(gl); if (s) use(s); };
-const use = (x) => { if (s && x.config.wallpaper.id !== s.config.wallpaper.id) soft = 1; s = x; if (!gl) return; wall.load(s.config.wallpaper, s.fileUrl, touch); touch(); };
-cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; }); cv.addEventListener('webglcontextrestored', init);
+const init = () => { gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); if (!gl) return; cv.style.visibility = ''; quad(gl); pace = new Pace(gl); wall = new Wall(gl); if (s) use(s); };
+const use = (x) => { if (s && x.config.wallpaper.id !== s.config.wallpaper.id) soft = 1; s = x; if (!gl) return fixe(cv, s); wall.load(s.config.wallpaper, s.fileUrl, touch); touch(); };
+cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; if (s) fixe(cv, s); }); cv.addEventListener('webglcontextrestored', init);
 addEventListener('resize', touch);
 function loop(now) {
   raf = 0; if (!gl || !s) return;
