@@ -71,3 +71,4 @@ body.plein { background: #0c1a33; } .light body.plein { background: #eeebf2; } b
 /* Menu démarrer sur un fond clair : texte foncé sur verre clair */
 #sm.enc { --ink: #12203a; --ink2: rgba(18,32,58,.78); --ink3: rgba(18,32,58,.58); --fill: rgba(18,32,58,.075); --fill2: rgba(18,32,58,.13); --line: rgba(18,32,58,.12); color: var(--ink); } #sm.enc .ai { background: rgba(255,255,255,.5); } #sm.enc .art3[data-n=apps] { filter: brightness(.42); } html:not(.verre) #sm.enc { background: rgba(240,244,251,.95); }
 #sm:not(.enc)[data-glass=net] { --ink2: rgba(255,255,255,.8); --ink3: rgba(255,255,255,.6); text-shadow: 0 1px 8px rgba(2,8,26,.35); }
+.nl h3 { font-size: 11.5px; font-weight: 650; color: var(--ink2); padding: 11px 9px 4px; } .nl h3::first-letter { text-transform: uppercase; }

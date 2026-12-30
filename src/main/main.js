@@ -20,6 +20,7 @@ const LAYOUTS = require('../ui/lib/layouts.json');
 const PHOTOS = require('../ui/photos/photos.json');
 const { Library } = require('./library');
 const traylib = require('./tray');
+const notif = require('./historique');
 
 const WIN = process.platform === 'win32';
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -733,19 +734,27 @@ function openWinX(at) {
 }
 
 // ── Notifications : celles de Windows quand il l'autorise, et celles de Nacre ──
-let notes = [], winNotes = [], notesOk = null, seenNote = Date.now(), noteN = 0;
+let notes = [], notesOk = null, seenNote = Date.now(), noteN = 0;
 function note(n) { notes.unshift({ ...n, id: 'n' + ++noteN, at: Date.now(), own: true }); notes = notes.slice(0, 30); pushNotes(); }
-const allNotes = () => [...notes, ...winNotes].sort((a, b) => b.at - a.at);
+const allNotes = () => [...notes, ...(hist ? hist.list : [])].sort((a, b) => b.at - a.at);
 function pushNotes() { const l = allNotes(), n = l.filter((x) => x.at > seenNote).length; if (status.notes !== n) { status.notes = n; broadcast('status', status); } send(W.overlay, 'notes', { ok: notesOk, list: l.map(withIcon) }); }
-const withIcon = (n) => { const a = n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()), i = a && iconReady.get(appRef(a)); return { ...n, pic: i ? i.a : null }; };
-async function readNotes() {
-  if (!c().enabled || notesOk === false) return; const r = await native.try('notifs', {}, 9000);
-  if (!r || !r.ok) { notesOk = false; return pushNotes(); }
-  notesOk = true; const k = r.list.map((x) => x.id).join(); if (k !== readNotes.k) {
+const withIcon = (n) => { const a = n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()), i = a && iconReady.get(appRef(a)); return { ...n, app: a ? a.name : n.app, pic: i ? i.a : null }; };
+/** Deux chemins : l'accès officiel s'il est accordé, sinon la base de Windows, lue sans la modifier. */
+let hist = null, noteWay = null, noteStamp = '';
+async function readNotes(again) {
+  if (!c().enabled || !hist || readNotes.busy) return; readNotes.busy = true;
+  try {
+    let l = null; if (again && notesOk === false) noteWay = null;
+    if (noteWay === 'base') { l = notif.fromWindows(); if (!l) return; }
+    else if (noteWay !== 'non') {
+      const r = await native.try('notifs', {}, 9000); if (r && r.ok) { l = r.list; noteWay = 'windows'; }
+      else { l = notif.fromWindows(); noteWay = l ? 'base' : 'non'; log('notifications : lues par', noteWay); }
+    }
+    if (!l) { if (notesOk !== false) { notesOk = false; pushNotes(); } return; }
+    const first = !noteStamp, was = notesOk; notesOk = true; noteStamp = 'lu'; const news = hist.add(l); if (!news.length) { if (was !== true) pushNotes(); return; } pushNotes();
     // Une nouvelle notification passe dans la capsule ; celles d'avant l'ouverture de Nacre restent dans la liste
-    const old = readNotes.ids, news = old ? r.list.filter((x) => !old.has(x.id)) : []; readNotes.ids = new Set(r.list.map((x) => x.id)); readNotes.k = k; winNotes = r.list; pushNotes();
-    if (news.length && overlay !== 'notifs') { const n = withIcon(news[0]); say('notes', { icon: 'bell', img: n.pic, text: n.title, sub: news.length > 1 ? `${n.app} et ${news.length - 1} autre${news.length > 2 ? 's' : ''}` : [n.app, (n.text || '').split('\n')[0]].filter(Boolean).join(' : '), note: news.length > 1 ? null : { aumid: n.aumid }, bell: true }, 4500); }
-  }
+    if (!first && overlay !== 'notifs') { const n = withIcon(news[0]); say('notes', { icon: 'bell', img: n.pic, text: n.title, sub: news.length > 1 ? `${n.app} et ${news.length - 1} autre${news.length > 2 ? 's' : ''}` : [n.app, (n.text || '').split('\n')[0]].filter(Boolean).join(' : '), note: news.length > 1 ? null : { aumid: n.aumid }, bell: true }, 4500); }
+  } finally { readNotes.busy = false; }
 }
 
 // ── Widgets ──
@@ -922,7 +931,7 @@ async function act(id, arg) {
     case 'capture': hold = Date.now() + 6000; for (const w of [W.bar, W.dock, W.capsule]) veil(w, false); closeOverlay(false); await sleep(200); return openUri('ms-screenclip:');
     case 'record': closeOverlay(true); await sleep(250); return native.try('keys', { combo: 'Win+Alt+R' });
     case 'project': closeOverlay(false); return exec('DisplaySwitch.exe', []);
-    case 'notifications': seenNote = Date.now(); openOverlay('notifs'); notesOk = null; readNotes().then(pushNotes); return;
+    case 'notifications': seenNote = Date.now(); openOverlay('notifs'); readNotes(true).then(pushNotes); return;
     case 'notifications-win': closeOverlay(false); await sleep(120); return native.try('keys', { combo: Number((process.getSystemVersion() || '').split('.')[2]) >= 22000 ? 'Win+N' : 'Win+A' });
     case 'trash-open': return exec('explorer.exe', ['shell:RecycleBinFolder']);
     case 'trash-empty': trash = (await native.try('emptyTrash', {}, 120000)) || trash; return pushDock();
@@ -1049,7 +1058,7 @@ function onConfig(now) {
   broadcast('config', c()); layout();
   if (WIN && app.isPackaged) app.setLoginItemSettings({ openAtLogin: c().general.autostart, args: ['--demarrage'] });
   clearTimeout(applyT); applyT = setTimeout(() => apply().catch((e) => log('apply', e.stack)), now ? 0 : 160);
-  scheduleRotate(); refreshTray();
+  scheduleRotate(); refreshTray(); if (hist && !c().general.noteHistory) hist.wipe();
   if (c().veille.lockImage && c().enabled) { clearTimeout(lockT); lockT = setTimeout(() => lockImage(false), 4000); }
 }
 let rotT;
@@ -1167,7 +1176,7 @@ const api = {
   notes: () => ({ ok: notesOk, list: allNotes().map(withIcon) }),
   update: () => updView(), 'update-check': async () => { await updRun(true); return updView(); }, 'update-get': async () => { await updRun(true, true); return updView(); }, 'update-install': () => updInstall(true),
   'update-page': () => openUri('https://github.com/issadjiga89-crypto/application-windows-de-personnalisation/releases/latest'),
-  'note-clear': async (id) => { if (!id) { notes = []; winNotes = []; await native.try('notifClear', { id: 0 }); } else if (String(id).startsWith('n')) notes = notes.filter((x) => x.id !== id); else { winNotes = winNotes.filter((x) => x.id !== id); await native.try('notifClear', { id }); } pushNotes(); },
+  'note-clear': async (id) => { const w = id && hist && hist.list.find((x) => x.id === id); if (!id) notes = []; else notes = notes.filter((x) => x.id !== id); if (hist && (!id || w)) hist.remove(id || null); pushNotes(); if (noteWay === 'windows' && (!id || w)) await native.try('notifClear', { id: w ? w.win : 0 }); },
   'note-open': (n) => { if (n && n.go === 'general') { closeOverlay(false); return openSettings('general'); } const a = n && n.aumid && apps.find((x) => x.id.toLowerCase() === n.aumid.toLowerCase()); closeOverlay(false); if (n && n.folder) return api.folder(n.folder); if (a) { const w = wins.find((x) => matches(a, x)); return w ? activate(w) : launch(a); } },
   start: async () => ({ pins: startPins().map(appView), recents: c().start.recents ? await recents() : [], user: require('os').userInfo().username }),
   'start-pin': ({ id, on }) => { const l = startPins().map((a) => a.id).filter((x) => x !== id); setConfig({ start: { pins: on ? [...l, id].slice(0, 24) : l } }); },
@@ -1248,6 +1257,7 @@ app.whenReady().then(async () => {
   try { const u = JSON.parse(fs.readFileSync(usesFile(), 'utf8')); for (const [k, v] of Object.entries(u || {})) if (Number.isFinite(v)) uses[k] = v; } catch { /* pas encore de fichier, ou illisible : sans gravité */ }
   fs.rm(path.join(app.getPath('userData'), 'icones'), { recursive: true, force: true }, () => {}); // caches des versions précédentes
   fs.rm(path.join(app.getPath('userData'), 'icones-2'), { recursive: true, force: true }, () => {});
+  hist = new notif.Historique(path.join(app.getPath('userData'), 'notifications.json'), () => c().general.noteHistory);
   library = new Library(path.join(app.getPath('userData'), 'fonds'), { image: nativeImage, screenWidth: () => disp().bounds.width * disp().scaleFactor, log });
   feeds = new Feeds((u, o) => require('electron').net.fetch(u, o), (l) => log('données', l)); loadWidgets();
   startUpdates();
