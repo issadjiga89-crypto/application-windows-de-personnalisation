@@ -92,7 +92,7 @@ const VIEWS = {
   }
 };
 function clear() { if (cleanup) cleanup(); cleanup = null; stage.innerHTML = ''; }
-on('open', async (o) => { clear(); view = o.view; top = o.top; bottom = o.bottom || 0; document.body.classList.toggle('plein', o.view === 'launchpad'); stage.classList.remove('closing'); G.on = true; if (!o.was) await G.setShot(o.shot); if (view !== o.view) return; clear(); stage.append(VIEWS[o.view](o.data || {})); G.dirty = true; G.settle(); });
+on('open', async (o) => { clear(); view = o.view; top = o.top; bottom = o.bottom || 0; document.body.classList.toggle('plein', o.view === 'launchpad'); stage.classList.remove('closing'); G.on = true; if (!o.was) await G.setShot(o.shot); if (view !== o.view) return; clear(); document.documentElement.classList.remove('verre'); stage.append(VIEWS[o.view](o.data || {})); G.dirty = true; G.settle(); });
 on('apps', () => { if (VIEWS.apps) VIEWS.apps(); });
 on('notes', (d) => { VIEWS.notes && VIEWS.notes(d); });
 on('close', () => { view = null; stage.classList.add('closing'); G.kick(200); setTimeout(() => { if (!view) { clear(); document.body.classList.remove('plein'); G.dirty = true; } }, 135); });

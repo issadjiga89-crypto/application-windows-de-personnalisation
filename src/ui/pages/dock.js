@@ -131,8 +131,8 @@ on('status', (s) => { status = s; info(); render(); }); battery((b) => { bat = b
 on('dock', (m) => { model = m; setModel(m); info(); if (!drag) render(); });
 on('back', (shot) => { if (shown) G.setShot(shot); });
 on('shown', async ({ v, shot }) => {
-  shown = v; if (!v) setOver(false); if (v && shot) document.documentElement.classList.remove('verre'); // fond opaque jusqu'à la première image du verre
+  shown = v; if (v) G.repos = false; else setOver(false); if (v && shot) document.documentElement.classList.remove('verre'); // fond opaque jusqu'à la première image du verre
   if (v) await G.setShot(shot); if (shown !== v) return;
-  document.body.classList.toggle('away', !v); G.settle(); setTimeout(() => { if (!shown) G.setShot(null); report(); }, 480);
+  document.body.classList.toggle('away', !v); G.settle(); setTimeout(() => { if (!shown) { G.setShot(null); G.repos = true; } report(); }, 480);
 });
 kick();

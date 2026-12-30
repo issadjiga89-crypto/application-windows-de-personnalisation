@@ -1,13 +1,13 @@
 import { $, api, on, start, store } from '../lib/page.js';
 import { icon, esc } from '../lib/icons.js';
-import { Wall, quad, timeOf } from '../lib/wall.js';
+import { Wall, Pace, quad, timeOf } from '../lib/wall.js';
 import { wx } from '../lib/widgets.js';
 import { battery, batHtml } from '../lib/status.js';
-const cv = $('#gl'); let gl, wall, last = 0, dirty = true, bat = null, n = 0; const init = () => { gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); if (!gl) return; quad(gl); wall = new Wall(gl); }; init();
+const cv = $('#gl'); let gl, wall, pace, last = 0, dirty = true, bat = null, n = 0; const init = () => { gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); if (!gl) return; quad(gl); pace = new Pace(gl); wall = new Wall(gl); }; init();
 const { boot } = await start({ glass: false, scene: (s) => { dirty = true; wall && wall.load(s.config.wallpaper, s.fileUrl, () => { dirty = true; }); } }); const k = await api('veille-boot'); let media = k.media, meteo = null, notes = (boot.status || {}).notes || 0;
 function loop(now) {
-  requestAnimationFrame(loop); const s = store.scene; if (!gl || !s) return; const w = s.config.wallpaper; if (!dirty && (!wall.live || w.speed <= 0 || now - last < 1000 / Math.min(s.eco ? 10 : 24, w.fps) - 3)) return; last = now; dirty = false;
-  const W = Math.round(innerWidth * devicePixelRatio * w.quality), H = Math.round(innerHeight * devicePixelRatio * w.quality); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } gl.viewport(0, 0, W, H); const v = { w: innerWidth, h: innerHeight }; wall.draw(w, { screen: v, off: { x: 0, y: 0 }, view: v, t: timeOf(s.clock), clock: s.clock });
+  requestAnimationFrame(loop); const s = store.scene; if (!gl || !s) return; const w = s.config.wallpaper; if (!dirty && (!wall.live || w.speed <= 0 || now - last < 1000 / Math.min(s.eco ? 10 : 24, w.fps) - 3)) return; if (pace.busy) return; last = now; dirty = false;
+  const W = Math.round(innerWidth * devicePixelRatio * w.quality), H = Math.round(innerHeight * devicePixelRatio * w.quality); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } gl.viewport(0, 0, W, H); const v = { w: innerWidth, h: innerHeight }; wall.draw(w, { screen: v, off: { x: 0, y: 0 }, view: v, t: timeOf(s.clock), clock: s.clock }); pace.mark();
 }
 requestAnimationFrame(loop); cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; }); cv.addEventListener('webglcontextrestored', () => { init(); dirty = true; });
 let html = ''; function draw() {

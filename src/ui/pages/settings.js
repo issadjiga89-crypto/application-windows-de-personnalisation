@@ -2,9 +2,12 @@ import { $, api, on, start, store } from '../lib/page.js';
 import { icon, art, LOGO, esc } from '../lib/icons.js';
 import { Glass } from '../lib/glass.js';
 import { CATALOG, SIZES, DEMO, byType, draw as wdraw, loadPro } from '../lib/widgets.js';
-import { Wall, quad, timeOf } from '../lib/wall.js';
+import { Wall, quad } from '../lib/wall.js';
 const root = $('#app'); let PRO = null; let page = 'accueil', apps = [], all = [], mine = [], sc = {}, minis = [];
-const { boot } = await start({ glass: false, scene: (s) => { minis = minis.filter((m) => { if (m.cv.isConnected) { m.setScene(s); return true; } m.on = false; m.gl && m.gl.getExtension('WEBGL_lose_context')?.loseContext(); m.gl = null; return false; }); } });
+/** Range les aperçus des pages quittées. */
+function balai() { minis = minis.filter((m) => { if (m.cv.isConnected) return true; m.dispose(); return false; }); }
+const { boot } = await start({ glass: false, scene: (s) => { balai(); minis.forEach((m) => m.setScene(s)); } });
+on('vu', (v) => minis.forEach((m) => m.seen(v)));
 await loadPro(boot); sc = boot.shortcutState; const cfg = () => store.scene.config;
 const get = (p) => p.split('.').reduce((o, k) => o[k], cfg());
 const put = (p, v) => { const o = {}; let c = o; const ks = p.split('.'); ks.forEach((k, i) => { c[k] = i === ks.length - 1 ? v : {}; c = c[k]; }); const c2 = JSON.parse(JSON.stringify(cfg())); let t = c2; ks.slice(0, -1).forEach((k) => { t = t[k]; }); t[ks[ks.length - 1]] = v; store.scene = { ...store.scene, config: c2 }; minis.forEach((m) => m.setScene(store.scene)); refreshMini(); return api('set', o); };
@@ -23,13 +26,14 @@ const AMB = [
 ];
 
 // ── Vignettes : un seul contexte graphique partagé ──
-const oc = new OffscreenCanvas(480, 300), ogl = oc.getContext('webgl2', { preserveDrawingBuffer: true }); quad(ogl); const owall = new Wall(ogl); let hover = null;
+const oc = new OffscreenCanvas(480, 300), ogl = oc.getContext('webgl2', { preserveDrawingBuffer: true }); let owall = null, hover = null; const oinit = () => { if (!ogl) return; quad(ogl); owall = new Wall(ogl); }; oinit();
+oc.addEventListener('webglcontextlost', (e) => { e.preventDefault(); owall = null; }); oc.addEventListener('webglcontextrestored', () => { oinit(); thumbs(); });
 const cache = new Map();
-function thumb(cv, w, t = 31) { ogl.viewport(0, 0, 480, 300); owall.draw({ kind: 'shader', ...w }, { screen: { w: 1600, h: 1000 }, off: { x: 0, y: 0 }, view: { w: 1600, h: 1000 }, t }); cv.width = 480; cv.height = 300; cv.getContext('2d').drawImage(oc, 0, 0); }
+function thumb(cv, w, t = 31) { if (!owall) return; ogl.viewport(0, 0, 480, 300); owall.draw({ kind: 'shader', ...w }, { screen: { w: 1600, h: 1000 }, off: { x: 0, y: 0 }, view: { w: 1600, h: 1000 }, t }); cv.width = 480; cv.height = 300; cv.getContext('2d').drawImage(oc, 0, 0); }
 /** Les vignettes d'origine sont des images toutes prêtes ; seules les couleurs personnelles sont dessinées, une par image affichée. */
 let thQ = []; function thNext() { const f = thQ.shift(); if (!f) return; f(); requestAnimationFrame(thNext); }
-function thumbs() { document.querySelectorAll('canvas[data-w]').forEach((c) => { const w = JSON.parse(c.dataset.w), k = c.dataset.w, m = cache.get(k), wd = boot.walls.find((x) => x.id === w.id), std = wd && !wd.pro && (!w.palette || JSON.stringify(w.palette) === JSON.stringify(wd.palettes[0][1])); c.width = 480; c.height = 300; if (std) { const im = new Image(); im.onload = () => { if (!hover || hover.c !== c) c.getContext('2d').drawImage(im, 0, 0, 480, 300); }; im.src = `../thumbs/${w.id}.jpg`; } else if (m) { c.width = 480; c.height = 300; c.getContext('2d').drawImage(m, 0, 0); } else { if (!thQ.length) requestAnimationFrame(thNext); thQ.push(() => { if (!c.isConnected) return; thumb(c, w); const o = new OffscreenCanvas(480, 300); o.getContext('2d').drawImage(c, 0, 0); if (cache.size > 60) cache.clear(); cache.set(k, o); }); } c.closest('button').onmouseenter = () => { hover = { c, w, t0: performance.now(), last: 0 }; }; c.closest('button').onmouseleave = () => { hover = null; }; }); }
-requestAnimationFrame(function f(n) { requestAnimationFrame(f); if (hover && hover.c.isConnected && n - hover.last > 40) { hover.last = n; thumb(hover.c, hover.w, 31 + (n - hover.t0) / 400); } });
+function thumbs() { document.querySelectorAll('canvas[data-w]').forEach((c) => { const w = JSON.parse(c.dataset.w), k = c.dataset.w, m = cache.get(k), wd = boot.walls.find((x) => x.id === w.id), std = wd && !wd.pro && (!w.palette || JSON.stringify(w.palette) === JSON.stringify(wd.palettes[0][1])); c.width = 480; c.height = 300; if (std) { const im = new Image(); im.onload = () => { if (!hover || hover.c !== c) c.getContext('2d').drawImage(im, 0, 0, 480, 300); }; im.src = `../thumbs/${w.id}.jpg`; } else if (m) { c.width = 480; c.height = 300; c.getContext('2d').drawImage(m, 0, 0); } else { if (!thQ.length) requestAnimationFrame(thNext); thQ.push(() => { if (!c.isConnected) return; thumb(c, w); const o = new OffscreenCanvas(480, 300); o.getContext('2d').drawImage(c, 0, 0); if (cache.size > 60) cache.clear(); cache.set(k, o); }); } c.closest('button').onmouseenter = () => { const v = !hover; hover = { c, w, t0: performance.now(), last: 0 }; if (v) requestAnimationFrame(anime); }; c.closest('button').onmouseleave = () => { hover = null; }; }); }
+function anime(n) { if (!hover || !hover.c.isConnected || !store.vu) return void (hover = null); requestAnimationFrame(anime); if (n - hover.last > 40) { hover.last = n; thumb(hover.c, hover.w, 31 + (n - hover.t0) / 400); } }
 
 // ── Mini-bureau ──
 const mini = (win) => `<div class="mini"><canvas></canvas><div class="mb"><span>${LOGO(13)}<b>Bureau</b><span class="mm">Fichier&nbsp; Édition&nbsp; Aller</span></span><span>${icon('volume', 13)}${icon('wifi', 13)}${icon('control', 13)}10:24</span></div><div class="md"></div>${win ? '<div class="mw" data-glass="panel">Verre<small>Aperçu en direct</small></div>' : ''}</div>`;
@@ -46,7 +50,7 @@ function refreshMini() {
     m.classList.toggle('lt', c.glass.tone === 'light'); const mb = $('.mb', m), md = $('.md', m); const bl = c.bar.link && d.on ? (d.position === 'bottom' || d.layout === 'compact' ? d.layout : 'classic') : 'classic', bm = bl === 'islands' || bl === 'full'; mb.style.display = c.bar.on && !bm ? '' : 'none'; mb.classList.toggle('fl', bl === 'compact'); mb.classList.toggle('gl', c.bar.style !== 'clear'); if (c.bar.style !== 'clear') mb.dataset.glass = 'bar'; else delete mb.dataset.glass; $('.mm', m).style.display = c.bar.menus ? '' : 'none'; md.className = `md ${d.position} ${d.icons} ${d.layout}`; md.style.display = d.on ? '' : 'none'; const mk = d.layout + d.position; if (md.dataset.k !== mk) { md.dataset.k = mk; md.innerHTML = miniDock(d); } if (d.layout === 'full' && d.position === 'bottom') md.dataset.glass = 'bar'; else delete md.dataset.glass;
   }); minis.forEach((m) => { m.dirty = true; });
 }
-function mountMini() { document.querySelectorAll(wiz >= 0 ? '.wel .mini' : '.mini').forEach((h) => { const scr = store.scene.screen; const g = new Glass($('canvas', h), { host: h, wallpaper: true, map: (W, H) => { const v = { w: scr.w, h: (scr.w * H) / W }; return { screen: scr, off: { x: 0, y: (scr.h - v.h) / 2 }, view: v }; } }); g.setScene({ ...store.scene, hidden: false }); minis.push(g); }); refreshMini(); }
+function mountMini() { balai(); document.querySelectorAll(wiz >= 0 ? '.wel .mini' : '.mini').forEach((h) => { const scr = store.scene.screen; const g = new Glass($('canvas', h), { host: h, wallpaper: true, map: (W, H) => { const v = { w: scr.w, h: (scr.w * H) / W }; return { screen: scr, off: { x: 0, y: (scr.h - v.h) / 2 }, view: v }; } }); g.setScene({ ...store.scene, hidden: false }); minis.push(g); }); refreshMini(); }
 
 // ── Briques de réglage ──
 const row = (t, s, c, dis) => `<div class="row ${dis ? 'dis' : ''}"><div><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
@@ -94,7 +98,7 @@ const MODES = {
 const mode = () => Object.keys(MODES).find((k) => Object.entries(MODES[k].s).every(([a, o]) => Object.entries(o).every(([b, v]) => cfg()[a][b] === v))) || null;
 let use = null; const conseil = () => (!use ? null : use.total <= 6 || use.cores <= 2 ? 'leger' : use.total <= 12 || use.cores <= 6 ? 'moyen' : 'beau');
 const useRow = () => (use ? row('Processeur', `Sur les ${use.cores} cœurs de ton PC.`, `<b class="chif">${String(use.cpu).replace('.', ',')} %</b>`) + row('Mémoire', `Ton PC en a ${use.total} Go en tout.`, `<b class="chif">${use.ram} Mo</b>`) : row('Mesure en cours…', '', ''));
-const measure = async () => { if (page !== 'perf' || document.hidden) return; const first = !use; use = await api('usage'); if (page !== 'perf') return; if (first) return render(false); const e = $('#use'); if (e) e.innerHTML = useRow(); };
+const measure = async () => { if (page !== 'perf' || !store.vu) return; const first = !use; use = await api('usage'); if (page !== 'perf') return; if (first) return render(false); const e = $('#use'); if (e) e.innerHTML = useRow(); };
 setInterval(measure, 2500);
 let undoN = 0; const undoDraw = (n) => { undoN = n; const b = $('#undo'); if (b) b.hidden = !n; }; on('undo', undoDraw); api('undo-count').then(undoDraw);
 const undo = async () => { if (!(await api('undo'))) return toast('Rien à annuler'); undoDraw(await api('undo-count')); setTimeout(() => render(false), 60); toast('Changement annulé'); };
@@ -225,7 +229,7 @@ root.addEventListener('click', async (e) => {
   if (d.wall) { await api('set', { wallpaper: { kind: 'shader', id: d.wall, palette: null } }); return render(false); }
   if (d.cat) { cat = d.cat; return render(false); }
   if (d.img) { await api('set', { wallpaper: { kind: 'file', file: d.img } }); return render(false); }
-  if ('madd' in d) { const l = await api('mine-add', cat === 'Tout' ? 'Mes images' : cat); if (l) { const n = l.length - mineW.length; mineW = l; render(false); toast(n === 1 ? 'Image ajoutée' : `${n} images ajoutées`); } return; }
+  if ('madd' in d) { const l = await api('mine-add', cat === 'Tout' ? 'Mes images' : cat); if (l) { const n = l.length - mineW.length; mineW = l; render(false); toast(n < 1 ? 'Image illisible : essaie un autre fichier' : n === 1 ? 'Image ajoutée' : `${n} images ajoutées`); } return; }
   if (d.mdel) { mineW = await api('mine-del', d.mdel); render(false); return toast('Retirée de Nacre'); }
   if ('lockimg' in d) return api('act', { id: 'lock-image' });
   if ('veille' in d) return api('act', { id: 'veille' });

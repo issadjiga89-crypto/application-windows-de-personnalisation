@@ -11,7 +11,7 @@ using D = System.Collections.Generic.Dictionary<string, object>;
 static class Wins
 {
     static HashSet<long> ignored = new HashSet<long>();
-    static readonly Dictionary<uint, string> exeCache = new Dictionary<uint, string>();
+    static readonly Dictionary<uint, KeyValuePair<int, string>> exeCache = new Dictionary<uint, KeyValuePair<int, string>>();
     static N.WinEventProc proc;
     static Timer listTimer, settleTimer;
     static bool moving;
@@ -115,14 +115,15 @@ static class Wins
     public static string Exe(uint pid) { lock (exeLock) return ExeCore(pid); }
     static string ExeCore(uint pid)
     {
-        if (exeCache.TryGetValue(pid, out var s)) return s;
+        // Windows réattribue le numéro d'un programme fermé : on ne s'y fie que quelques secondes
+        if (exeCache.TryGetValue(pid, out var c) && unchecked(Environment.TickCount - c.Key) < 20000) return c.Value; string s;
         var p = N.OpenProcess(0x1000, false, pid);
         if (p == IntPtr.Zero) return "";
         var sb = new StringBuilder(1024); int n = 1024;
         s = N.QueryFullProcessImageName(p, 0, sb, ref n) ? sb.ToString() : "";
         N.CloseHandle(p);
         if (exeCache.Count > 400) exeCache.Clear();
-        exeCache[pid] = s;
+        exeCache[pid] = new KeyValuePair<int, string>(Environment.TickCount, s);
         return s;
     }
     static string Aumid(IntPtr h)
@@ -379,7 +380,7 @@ static class Wins
 
     public static object Capture(IntPtr h, int max)
     {
-        if (!N.IsWindow(h) || N.IsIconic(h)) return null;
+        if (!N.IsWindow(h) || N.IsIconic(h) || !N.Answers(h)) return null; // une application bloquée nous bloquerait aussi
         N.GetWindowRect(h, out var wr); var fr = Frame(h);
         if (wr.W < 2 || wr.H < 2 || fr.W < 2 || fr.H < 2) return null;
         using (var bmp = new Bitmap(wr.W, wr.H, PixelFormat.Format32bppRgb))

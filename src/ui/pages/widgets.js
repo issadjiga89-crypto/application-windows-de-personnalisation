@@ -27,7 +27,7 @@ wl.addEventListener('mousedown', (e) => {
 function move(e) {
   const d = drag; if (!d.on) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return; d.on = true; d.e.classList.add('drag'); }
   let x = Math.max(0, Math.min(innerWidth - d.w, e.clientX - d.dx)), y = Math.max(0, Math.min(innerHeight - d.h, e.clientY - d.dy)), lx = null, ly = null;
-  for (const o of [{ x: 20, y: 46, w: innerWidth - 40, h: innerHeight - 130 }, ...items.filter((i) => i !== d.it).map((i) => { const [w, h] = SIZES[i.size]; return { x: i.x, y: i.y, w, h }; })]) {
+  for (const o of [{ x: 20, y: 46, w: innerWidth - 40, h: innerHeight - 130 }, ...items.filter((i) => i !== d.it).map((i) => { const [w, h] = SIZES[i.size] || SIZES.s; return { x: i.x, y: i.y, w, h }; })]) {
     for (const [p, l] of [[o.x, o.x], [o.x + o.w - d.w, o.x + o.w], [o.x + o.w + 14, o.x + o.w + 14], [o.x - d.w - 14, o.x - 14]]) if (lx === null && Math.abs(x - p) < 9) { x = p; lx = l; }
     for (const [p, l] of [[o.y, o.y], [o.y + o.h - d.h, o.y + o.h], [o.y + o.h + 14, o.y + o.h + 14], [o.y - d.h - 14, o.y - 14]]) if (ly === null && Math.abs(y - p) < 9) { y = p; ly = l; }
   }
@@ -47,14 +47,15 @@ let noteT; wl.addEventListener('input', (e) => { const k = e.target.dataset.in, 
 wl.addEventListener('submit', (e) => { e.preventDefault(); const it = of(e.target), i = e.target.querySelector('input'), v = i.value.trim(), f = e.target.dataset; if (!it) return; if (f.form === 'tache') { if (!v) return; i.value = ''; it.data = { ...it.data, l: [...(it.data.l || []), { t: v }].slice(-50) }; api('widget-set', { id: it.id, patch: { data: { l: it.data.l } }, quiet: true }); const L = els.get(it.id), y = document.createElement('div'); y.innerHTML = draw(it, F()); L.querySelector('.w-list').innerHTML = y.querySelector('.w-list').innerHTML; L.querySelector('.w-list').scrollTop = 1e5; return; } if (f.form === 'setup' && byType(it.type).setup.ok(v)) { edit = null; i.blur(); api('widgets-type', false); save(it, { [f.k]: v }); } });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.activeElement) { edit = null; document.activeElement.blur(); api('widgets-type', false); } }); addEventListener('blur', () => { if (document.activeElement) document.activeElement.blur(); setTimeout(paint, 50); });
 wl.addEventListener('contextmenu', (e) => {
-  e.preventDefault(); const it = of(e.target); if (!it) return; const c = byType(it.type), S = (p) => ['widget-set', { id: it.id, patch: p }], done = it.type === 'taches' && (it.data.l || []).some((x) => x.ok);
+  e.preventDefault(); const it = of(e.target); if (!it) return; const c = byType(it.type) || { sizes: [] }, S = (p) => ['widget-set', { id: it.id, patch: p }], done = it.type === 'taches' && (it.data.l || []).some((x) => x.ok);
   api('menu', { x: e.clientX, y: e.clientY, items: [...(c.sizes.length > 1 ? [...c.sizes.map((s) => ({ t: SIZES[s][2], check: it.size === s, call: S({ size: s }) })), 0] : []), ...(c.setup ? [{ t: 'Configurer…', call: ['widget-edit', it.id] }] : []), ...(c.menu || []).map(([t, call]) => ({ t, call: [call, it.id] })), ...(it.type === 'photo' ? [{ t: 'Changer l’image…', call: ['widget-photo', it.id] }] : []), ...(it.type === 'eau' ? [{ t: 'Remettre à zéro', call: S({ data: { n: 0 } }) }] : []), ...(done ? [{ t: 'Effacer les tâches faites', call: S({ data: { l: it.data.l.filter((x) => !x.ok) } }) }] : []), { t: 'Ajouter des widgets…', act: ['widgets'] }, 0, { t: 'Retirer du bureau', call: ['widget-del', it.id] }] });
 });
 on('widgets', (l) => { items = l; sync(); }); on('widget-edit', (id) => { edit = id; paint(); }); on('media', (m) => { media = m; paint(); }); on('timer', (t) => { timer = t; paint(); }); battery((b) => { bat = b; paint(); });
 // Verre clair : chaque widget choisit un texte blanc ou foncé selon le fond qui passe derrière lui
+let teinteT = 0;
 function teinte() {
-  if (!G || store.scene.hidden || store.scene.covered) return; const st = store.scene.config.widgets.style; let ch = false;
-  for (const it of items) { const e = els.get(it.id); if (!e || !(byType(it.type)?.bare || st === 'glass')) continue; const [w, h] = SIZES[it.size], v = G.luma({ x: parseFloat(e.style.left), y: parseFloat(e.style.top), w, h }), was = e.classList.contains('enc'), on = v > (was ? 0.5 : 0.57); if (on !== was) { e.classList.toggle('enc', on); ch = true; }
+  if (!G || !G.gl || store.scene.hidden || store.scene.covered) return; clearTimeout(teinteT); if (G.busy) return void (teinteT = setTimeout(teinte, 90)); const st = store.scene.config.widgets.style; let ch = false;
+  for (const it of items) { const e = els.get(it.id); if (!e || !(byType(it.type)?.bare || st === 'glass')) continue; const [w, h] = SIZES[it.size] || SIZES.s, v = G.luma({ x: parseFloat(e.style.left), y: parseFloat(e.style.top), w, h }), was = e.classList.contains('enc'), on = v > (was ? 0.5 : 0.57); if (on !== was) { e.classList.toggle('enc', on); ch = true; }
     // Sans cadre, chaque pastille choisit pour elle-même
     for (const p of e.querySelectorAll('.nu-s, .nu-d button')) { const b = p.getBoundingClientRect(), o = p.classList.contains('enc'), q = G.luma({ x: b.x, y: b.y, w: b.width, h: b.height }) > (o ? 0.5 : 0.57); if (q !== o || !p.classList.contains('bla') === !q) { p.classList.toggle('enc', q); p.classList.toggle('bla', !q); ch = true; } } }
   if (ch) G.settle();

@@ -31,7 +31,8 @@ function tick() {
 }
 setInterval(tick, 1000);
 // Barre transparente : texte clair ou foncé selon le fond qui passe derrière
-function ink() { if (!store.scene || store.scene.hidden) return; const k = store.scene.config; if (over || store.scene.barMode === 'float' || !k.wallpaper.on || k.bar.style !== 'clear') return void $('#bar').classList.remove('sombre', 'claire'); const v = G.luma(), was = $('#bar').classList.contains('sombre'), dark = v > (was ? 0.52 : 0.6); $('#bar').classList.toggle('sombre', dark); $('#bar').classList.toggle('claire', !dark); }
+let inkT = 0;
+function ink() { if (!store.scene || store.scene.hidden) return; clearTimeout(inkT); if (G.gl && G.busy) return void (inkT = setTimeout(ink, 90)); const k = store.scene.config; if (over || store.scene.barMode === 'float' || !k.wallpaper.on || k.bar.style !== 'clear') return void $('#bar').classList.remove('sombre', 'claire'); const v = G.luma(), was = $('#bar').classList.contains('sombre'), dark = v > (was ? 0.52 : 0.6); $('#bar').classList.toggle('sombre', dark); $('#bar').classList.toggle('claire', !dark); }
 setInterval(ink, 4000); on('config', () => setTimeout(ink, 300)); setTimeout(ink, 250);
 const show = (b) => { lastMenu = b.dataset.m; const r = b.getBoundingClientRect(); api('menu', { items: MENUS[lastMenu](), x: r.left, y: r.bottom + 5 }); };
 document.addEventListener('mousedown', (e) => {
@@ -48,8 +49,8 @@ addEventListener('contextmenu', (e) => {
 document.addEventListener('mouseover', (e) => { const b = e.target.closest('[data-m]'); if (b && open === 'menu' && b.dataset.m !== lastMenu) show(b); });
 on('back', async (shot) => { if (document.body.classList.contains('away')) return; await G.setShot(shot); if (over !== !!shot) { over = !!shot; surface(); ink(); G.settle(); } });
 on('shown', async ({ v, over: o, shot }) => {
-  if (v) { over = !!o; surface(); ink(); await G.setShot(shot); G.settle(); }
-  document.body.classList.toggle('away', !v); G.settle(); if (!v) setTimeout(() => { if (document.body.classList.contains('away')) { over = false; surface(); G.setShot(null); ink(); } }, 380);
+  if (v) { G.repos = false; over = !!o; surface(); ink(); await G.setShot(shot); G.settle(); }
+  document.body.classList.toggle('away', !v); G.settle(); if (!v) setTimeout(() => { if (document.body.classList.contains('away')) { over = false; surface(); G.setShot(null); ink(); G.repos = true; } }, 380);
 });
 on('fg', (f) => { C.fg = f; draw(); }); on('dock', (m) => { setModel(m); draw(); }); on('status', (s) => { status = s; draw(); }); on('media', (m) => { media = m; draw(); }); on('overlay', (v) => { open = v; draw(); });
 battery((b) => { bat = b; draw(); });

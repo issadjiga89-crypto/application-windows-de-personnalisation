@@ -64,6 +64,8 @@ static class Desktop
     public static bool IconsTop(int top) { if (refused && top > 0) return false; if (top == iconsTop) { if (top == 0) return true; } iconsTop = Math.Max(0, Math.Min(200, top)); tries = iconsTop > 0 ? 0 : 3; PlaceIcons(); if (iconsTop > 0) guard.Start(); return true; }
     /// Appelée depuis un autre fil quand le moteur ne répond plus.
     public static void Emergency() { foreach (var h in Trays()) N.ShowWindowAsync(h, 5); }
+    /// Dernier recours avant de quitter de force : la barre des tâches, avec son réglage d'origine.
+    public static void Rescue() { if (!hidden) return; Emergency(); if (original >= 0) SetState(original); try { File.Delete(StateFile); } catch { } }
 
     static List<IntPtr> Trays()
     {

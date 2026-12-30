@@ -34,11 +34,7 @@ static class Program
 
         Ui = new Control(); Ui.CreateControl(); var _ = Ui.Handle;
         Register();
-        for (int i = 0; i < 4; i++)
-        {
-            var t = new Thread(() => { foreach (var a in Slow.GetConsumingEnumerable()) a(); }) { IsBackground = true };
-            t.SetApartmentState(ApartmentState.STA); t.Start();
-        }
+        for (int i = 0; i < 4; i++) Worker();
         var reader = new Thread(() =>
         {
             using (var r = new StreamReader(Console.OpenStandardInput(), utf8))
@@ -47,14 +43,19 @@ static class Program
                 while ((line = r.ReadLine()) != null) { try { Handle(line); } catch (Exception e) { Emit("log", e.Message); } }
             }
             Ui.BeginInvoke((Action)Application.Exit);
+            // Fermeture impossible (une application bloquée nous retient) : la barre des tâches revient quand même
+            Thread.Sleep(6000); try { Desktop.Rescue(); } catch { } Environment.Exit(1);
         }) { IsBackground = true };
         reader.Start();
         // Gardien : si le moteur se bloque, la barre des tâches de Windows revient d'elle-même
         new Thread(() =>
         {
-            for (int late = 0; ; )
+            for (int late = 0, seen = -1; ; )
             {
-                Thread.Sleep(2000); bool ok = false; using (var ev = new ManualResetEventSlim()) { try { Ui.BeginInvoke((Action)(() => { ok = true; try { ev.Set(); } catch { } })); ev.Wait(3000); } catch { return; } }
+                Thread.Sleep(2000); bool ok = false;
+                // Des ordres attendent et aucun n'avance : un fil de plus, plutôt que de tout faire attendre
+                if (Slow.Count > 0 && done == seen && workers < 12) Worker(); seen = done;
+                using (var ev = new ManualResetEventSlim()) { try { Ui.BeginInvoke((Action)(() => { ok = true; try { ev.Set(); } catch { } })); ev.Wait(3000); } catch { return; } }
                 late = ok ? 0 : late + 1; if (late == 2) { Desktop.Emergency(); Emit("log", "moteur bloqué : barre des tâches rendue"); }
             }
         }) { IsBackground = true }.Start();
@@ -65,6 +66,12 @@ static class Program
         return 0;
     }
 
+    static int workers, done;
+    static void Worker()
+    {
+        workers++; var t = new Thread(() => { foreach (var a in Slow.GetConsumingEnumerable()) { a(); Interlocked.Increment(ref done); } }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA); t.Start();
+    }
     public static void Safe(Action a) { try { a(); } catch (Exception e) { Emit("log", e.ToString()); } }
 
     static void Handle(string line)
@@ -84,6 +91,8 @@ static class Program
     }
     static void Send(object o) { var s = Js.Serialize(o); lock (OutLock) { try { Out.WriteLine(s); } catch { } } }
     public static void Emit(string ev, object data) => Send(new D { ["ev"] = ev, ["d"] = data });
+    /// Depuis un crochet clavier ou souris : on n'y attend jamais, sinon tout le PC attendrait avec nous.
+    public static void Later(string ev, object data) => ThreadPool.QueueUserWorkItem(_ => Emit(ev, data));
 
     public static string S(D a, string k) => a.TryGetValue(k, out var v) ? v?.ToString() : null;
     public static int I(D a, string k, int def = 0) => a.TryGetValue(k, out var v) && v != null ? Convert.ToInt32(Convert.ToDouble(v)) : def;
@@ -123,14 +132,14 @@ static class Program
         Bg["tray"] = a => Tray.List();
         Bg["trayClick"] = a => Tray.Click((long)Convert.ToDouble(a["hwnd"]), (long)Convert.ToDouble(a["uid"]), S(a, "how"), B(a, "direct"));
         Bg["shell"] = a => Shell.Do(S(a, "what"));
-        Bg["open"] = a => Shell.Open(S(a, "file"), S(a, "args"), B(a, "admin"));
+        Bg["open"] = a => Shell.Open(S(a, "file"), S(a, "args"), B(a, "admin"), S(a, "dir"));
 
         Fast["taskbar"] = a => Desktop.Taskbar(B(a, "hide"));
         Fast["reserve"] = a => Desktop.Reserve(I(a, "top"), I(a, "bottom"), I(a, "left"), I(a, "right"));
         Fast["attachWallpaper"] = a => Desktop.Attach(H(a), I(a, "x"), I(a, "y"), I(a, "w"), I(a, "h"));
-        Fast["staticWallpaper"] = a => N.SystemParametersInfo(20, 0, S(a, "path"), 3);
+        Bg["staticWallpaper"] = a => N.SystemParametersInfo(20, 0, S(a, "path"), 3);
         Fast["getWallpaper"] = a => Desktop.CurrentWallpaper();
-        Fast["refreshDesktop"] = a => { Desktop.RefreshDesktop(); return true; };
+        Bg["refreshDesktop"] = a => { Desktop.RefreshDesktop(); return true; };
 
         Bg["apps"] = a => ShellApi.Apps();
         Bg["icon"] = a => ShellApi.Icon(S(a, "path"), I(a, "size", 128));
@@ -158,8 +167,8 @@ static class Program
         Bg["powerSet"] = a => Power.Set(S(a, "k"), I(a, "v"));
         Bg["powerMode"] = a => Power.SetMode(S(a, "mode"));
         Bg["media"] = a => Sys.Media(S(a, "cmd"));
-        Fast["dark"] = a => Sys.SetDark(B(a, "on"));
-        Fast["night"] = a => Sys.SetNight(B(a, "on"), I(a, "strength", 50));
+        Bg["dark"] = a => Sys.SetDark(B(a, "on"));
+        Bg["night"] = a => Sys.SetNight(B(a, "on"), I(a, "strength", 50));
         Fast["focus"] = a => Sys.SetFocus(B(a, "on"));
         Fast["lock"] = a => N.LockWorkStation();
         Bg["sleep"] = a => N.SetSuspendState(false, false, false);

@@ -20,6 +20,20 @@ export function quad(gl) {
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 }
 
+/**
+ * Une seule image à la fois : tant que la carte graphique n'a pas fini la précédente, on n'en demande pas d'autre.
+ * Sans cela, une carte lente accumule du retard et la page entière finit par attendre. `ms` : temps réel d'une image.
+ */
+export class Pace {
+  constructor(gl) { this.gl = gl; this.s = null; this.ms = 0; }
+  get busy() {
+    if (!this.s) return false; const gl = this.gl, t = performance.now() - this.at;
+    if (gl.getSyncParameter(this.s, gl.SYNC_STATUS) !== gl.SIGNALED && t < 4000) return true;
+    gl.deleteSync(this.s); this.s = null; this.ms += (t - this.ms) * 0.12; return false;
+  }
+  mark() { const gl = this.gl; if (this.s) gl.deleteSync(this.s); this.s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.at = performance.now(); gl.flush(); }
+}
+
 let walls = [];
 export const setWalls = (w) => { walls = w; for (const x of w) if (x.glsl) SHADERS[x.id] = x.glsl; };
 export const palette = (w) => {
@@ -43,6 +57,8 @@ export class Wall {
     if (el.tagName === 'VIDEO') { el.muted = el.loop = el.playsInline = true; el.onloadeddata = ok; el.src = want; el.play().catch(() => {}); this.video = el; }
     else { el.onload = ok; el.src = want; }
   }
+  /** Au repos, la vidéo s'arrête aussi : inutile de la décoder pour rien. */
+  still(v) { const d = this.video; if (!d || d.paused === v) return; if (v) d.pause(); else d.play().catch(() => {}); }
   upload(el) {
     const gl = this.gl; if (!this.tex) this.tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);

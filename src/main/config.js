@@ -1,6 +1,5 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const { read, write } = require('./coffre');
 
 const DEFAULTS = {
   v: 5,
@@ -47,15 +46,35 @@ const DEFAULTS = {
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-/** Complète `v` avec les valeurs par défaut et écarte les clés inconnues ou du mauvais type. */
-function merge(def, v) {
+/** Bornes des nombres et valeurs admises des choix : un fichier retouché ou un profil reçu ne peut pas rendre Nacre inutilisable. */
+const LIMITS = {
+  wallpaper: { kind: ['shader', 'file'], fps: [5, 60], quality: [0.25, 1], speed: [0, 4], rotate: [0, 1440] },
+  dock: { layout: ['classic', 'compact', 'islands', 'full'], position: ['bottom', 'left', 'right'], size: [28, 90], magnification: [1, 2.5], gap: [0, 40], spacing: [0, 30], icons: ['glass', 'color', 'mono'], hide: ['smart', 'never', 'always'] },
+  bar: { hide: ['smart', 'never', 'always'], height: [22, 44], style: ['clear', 'glass'] },
+  glass: { tint: [0, 1], blur: [0, 1], refraction: [0, 1], aberration: [0, 1], rim: [0, 1], radius: [0, 60], shadow: [0, 1] },
+  start: { style: ['panel', 'full'] }, widgets: { style: ['glass', 'tint', 'dark', 'light'] }, veille: { delay: [1, 600] }, windows: { gap: [0, 60], speed: [0.25, 4] },
+  general: { updates: ['auto', 'ask', 'off'], taskbar: ['hide', 'keep'], nightStrength: [0, 100] }
+};
+const HEX = /^#[0-9a-f]{6}$/i, text = (x) => typeof x === 'string', texts = (l) => Array.isArray(l) && l.every(text);
+/** Listes : seuls les éléments bien formés sont gardés. */
+const LISTS = {
+  'wallpaper.palette': (v) => (Array.isArray(v) && v.length === 5 && v.every((x) => HEX.test(x)) ? v : null),
+  'dock.pins': (v) => (Array.isArray(v) ? v.filter((p) => isObj(p) && (text(p.id) || text(p.exe))).slice(0, 60) : null),
+  'start.pins': (v) => (texts(v) ? v : null), 'tray.pins': (v) => v.filter(text), 'apps.hidden': (v) => v.filter(text), 'apps.shown': (v) => v.filter(text), 'control.modules': (v) => [...new Set(v.filter(text))],
+  shortcuts: (v) => v.filter((s) => isObj(s) && text(s.id) && text(s.action)).map((s) => ({ ...s, keys: text(s.keys) ? s.keys : '', arg: s.arg === undefined || s.arg === null ? '' : String(s.arg) })).slice(0, 80),
+  'glass.accent': (v) => (HEX.test(v) ? v : DEFAULTS.glass.accent)
+};
+/** Complète `v` avec les valeurs par défaut et écarte les clés inconnues, du mauvais type ou hors limites. */
+function merge(def, v, at = '') {
   if (!isObj(def)) return v === undefined ? clone(def) : v;
-  const out = {};
+  const out = {}, lim = LIMITS[at.slice(0, -1)] || {};
   for (const k of Object.keys(def)) {
-    const x = isObj(v) ? v[k] : undefined;
-    if (isObj(def[k])) out[k] = merge(def[k], x);
-    else if (x === undefined || (def[k] !== null && x !== null && (typeof x !== typeof def[k] || Array.isArray(x) !== Array.isArray(def[k])))) out[k] = clone(def[k]);
+    const x = isObj(v) ? v[k] : undefined, d = def[k], fix = LISTS[at + k], l = lim[k];
+    if (isObj(d)) { out[k] = merge(d, x, at + k + '.'); continue; }
+    if (x === undefined || (d !== null && (x === null || typeof x !== typeof d || Array.isArray(x) !== Array.isArray(d))) || (typeof x === 'number' && !Number.isFinite(x))) out[k] = clone(d);
     else out[k] = clone(x);
+    if (l) out[k] = typeof d === 'number' ? Math.max(l[0], Math.min(l[1], out[k])) : l.includes(out[k]) ? out[k] : d;
+    if (fix) out[k] = fix(out[k]);
   }
   return out;
 }
@@ -101,22 +120,17 @@ function patch(cur, p) {
 }
 
 class Config {
-  constructor(file) {
-    this.file = file;
-    let raw = {};
-    try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); }
-    catch (e) { if (e.code !== 'ENOENT') { try { fs.copyFileSync(file, file + '.abime'); } catch { /* rien */ } } }
-    this.data = merge(DEFAULTS, upgrade(raw));
+  constructor(file, log = () => {}) {
+    this.file = file; this.log = log; this.misses = 0;
+    this.data = merge(DEFAULTS, upgrade(read(file, isObj, log) || {}));
   }
   set(p) { this.data = merge(DEFAULTS, patch(this.data, p)); this.saveSoon(); return this.data; }
   replace(d) { this.data = merge(DEFAULTS, upgrade(d)); this.saveSoon(); return this.data; }
   saveSoon() { clearTimeout(this.t); this.t = setTimeout(() => this.save(), 250); }
+  /** Un échec n'interrompt jamais Nacre : on réessaie un peu plus tard. */
   save() {
-    clearTimeout(this.t);
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-    fs.renameSync(tmp, this.file);
+    clearTimeout(this.t); if (write(this.file, this.data, 2)) { this.misses = 0; return true; }
+    if (++this.misses === 1) this.log('réglages : écriture impossible pour le moment'); if (this.misses < 20) this.t = setTimeout(() => this.save(), 3000 * this.misses); return false;
   }
 }
 module.exports = { Config, DEFAULTS, merge, patch, clone, upgrade };

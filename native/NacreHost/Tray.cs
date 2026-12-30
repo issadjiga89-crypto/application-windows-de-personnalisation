@@ -105,9 +105,9 @@ static class Shell
         }
         Process.Start(new ProcessStartInfo("osk.exe") { UseShellExecute = true }); return true;
     }
-    public static object Open(string file, string args, bool admin)
+    public static object Open(string file, string args, bool admin, string dir)
     {
-        Input.Nudge(); try { Process.Start(new ProcessStartInfo(file, args ?? "") { UseShellExecute = true, Verb = admin ? "runas" : "" }); return true; }
+        Input.Nudge(); try { Process.Start(new ProcessStartInfo(file, args ?? "") { UseShellExecute = true, Verb = admin ? "runas" : "", WorkingDirectory = dir ?? "" }); return true; }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return true; } // refusé par l'utilisateur
     }
 }

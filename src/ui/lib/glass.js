@@ -1,4 +1,4 @@
-import { Wall, program, quad, timeOf } from './wall.js';
+import { Wall, Pace, program, quad, timeOf } from './wall.js';
 
 const VS = `#version 300 es
 in vec2 aP; uniform vec4 uBox; uniform vec2 uWin; out vec2 px;
@@ -33,17 +33,26 @@ void main(){
 export class Glass {
   constructor(canvas, { host = document.body, wallpaper = false, map, cap = 0 } = {}) {
     this.cap = cap; // images par seconde maximum : les widgets n'ont pas besoin de plus
-    this.cv = canvas; this.host = host; this.full = wallpaper; this.map = map; this.dirty = true; this.on = true; this.last = 0;
+    this.cv = canvas; this.host = host; this.full = wallpaper; this.map = map; this.on = true; this.last = 0; this.raf = 0; this.loop = this.loop.bind(this);
+    this.vu = true; this.repos = false; this.vide = false; // fenêtre montrée ; bloc rentré hors de l'écran ; aucune plaque à dessiner
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; document.documentElement.classList.remove('verre'); });
     canvas.addEventListener('webglcontextrestored', () => this.init());
     // Une animation peut finir après la dernière image dessinée (PC lent) : on redessine alors une fois de plus
     for (const ev of ['animationend', 'transitionend']) document.addEventListener(ev, () => { this.dirty = true; });
     document.addEventListener('visibilitychange', () => { this.settle(); });
-    this.init(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
+    this.init();
   }
+  /** Quelque chose a changé : la boucle repart. Au repos elle est arrêtée, et ne coûte plus rien. */
+  set dirty(v) { this.todo = v; if (v) { this.vide = false; this.wake(); } }
+  get dirty() { return this.todo; }
+  wake() { if (!this.raf && this.on) this.raf = requestAnimationFrame(this.loop); }
+  /** Fenêtre montrée ou cachée. */
+  seen(v) { this.vu = v; this.dirty = true; }
+  /** Libère la carte graphique : le navigateur n'accepte qu'un petit nombre de surfaces à la fois. */
+  dispose() { this.on = false; if (this.gl) { this.wall.load({ kind: 'shader' }, ''); this.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.gl = null; } }
   init() {
     const gl = (this.gl = this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' }));
-    if (!gl) return; quad(gl); this.wall = new Wall(gl); this.lt = null; this.warm = null; this.g = program(gl, VS, FS); this.url = null;
+    if (!gl) return; quad(gl); this.pace = new Pace(gl); this.wall = new Wall(gl); this.lt = null; this.warm = null; this.g = program(gl, VS, FS); this.url = null;
     this.fb = gl.createFramebuffer(); this.tex = gl.createTexture(); this.tw = 0; this.dirty = true;
     if (this.full) this.copy = program(gl, `#version 300 es
 in vec2 aP; out vec2 u; void main(){u=aP*.5+.5;gl_Position=vec4(aP,0.,1.);}`, `#version 300 es
@@ -54,7 +63,7 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     this.scene = s; this.dirty = true;
     if (this.gl) this.wall.load(s.config.wallpaper, s.fileUrl, () => { this.dirty = true; });
     // Compile le fond à l'avance : la première ouverture est ainsi immédiate
-    const id = s.config.wallpaper.kind + s.config.wallpaper.id; if (this.gl && !this.full && id !== this.warm) { this.warm = id; setTimeout(() => this.luma(), 60); }
+    const id = s.config.wallpaper.kind + s.config.wallpaper.id; if (this.gl && !this.full && id !== this.warm) { this.warm = id; const chauffe = () => (this.gl && this.busy ? setTimeout(chauffe, 120) : this.luma()); setTimeout(chauffe, 60); }
   }
   /** Image de l'écran à placer derrière le verre (null = fond vivant). */
   setShot(url) {
@@ -64,16 +73,19 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
   }
   /** Redessine plusieurs fois après une ouverture, quelle que soit la vitesse de la machine. */
   settle() { this.kick(500); for (const t of [120, 350, 800, 1600]) setTimeout(() => { this.dirty = true; }, t); }
-  kick(ms = 400) { this.until = Math.max(this.until || 0, performance.now() + ms); }
+  kick(ms = 400) { this.until = Math.max(this.until || 0, performance.now() + ms); this.vide = false; this.wake(); }
   loop(now) {
-    requestAnimationFrame(this.loop);
-    const s = this.scene; if (!this.gl || !s || !this.on) return;
-    const w = s.config.wallpaper, moving = now < (this.until || 0), live = !this.shot && this.wall.live && !s.hidden && w.speed > 0 && !(this.cap && s.covered);
+    this.raf = 0; const s = this.scene; if (!this.gl || !s || !this.on) return;
+    const w = s.config.wallpaper, moving = now < (this.until || 0), live = this.vu && !this.repos && !this.vide && !this.shot && this.wall.live && !s.hidden && w.speed > 0 && !(this.cap && s.covered);
+    // Le fond simple ne s'efface que lorsque le verre est vraiment à l'écran
+    const libre = !this.pace.busy; if (libre && this.due) { this.due = false; document.documentElement.classList.add('verre'); }
+    this.wall.still(!live && !(moving && !this.shot)); if (!this.dirty && !moving && !live && !this.due) return; this.wake();
     const fps = moving ? (this.cap ? 30 : 60) : this.cap ? (s.eco ? Math.min(8, w.fps) : Math.min(this.cap, w.fps)) : s.eco ? Math.min(12, w.fps) : w.fps;
-    if (!this.dirty && !moving && !live) return;
-    if (!this.dirty && now - this.last < 1000 / fps - 3) return;
-    this.last = now; this.dirty = false; this.render();
+    if (!libre || !(this.dirty || ((moving || live) && now - this.last >= 1000 / fps - 3))) return;
+    this.last = now; this.dirty = false; this.render(); this.pace.mark();
   }
+  /** Vrai si la carte graphique travaille encore : lire l'image maintenant ferait attendre toute la page. */
+  get busy() { return !this.gl || this.pace.busy; }
   /** Luminosité moyenne (0..1) du fond derrière la fenêtre, ou derrière une partie `r` de celle-ci. */
   luma(r) {
     const gl = this.gl, s = this.scene; if (!gl || !s) return 0;
@@ -95,8 +107,8 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
       return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, rad: Math.min((parseFloat(cs.borderTopLeftRadius) || 0) * sc, r.width / 2, r.height / 2), a, kind: e.dataset.glass, ink: e.closest('.enc, .bla')?.classList.contains('enc') ? 1 : 0 };
     }).filter(Boolean);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(0, 0, 0, 0); gl.disable(gl.BLEND);
-    if (!els.length && !this.full) { gl.clear(gl.COLOR_BUFFER_BIT); return; }
-    if (els.length) document.documentElement.classList.add('verre');
+    if (!els.length && !this.full) { gl.clear(gl.COLOR_BUFFER_BIT); this.vide = true; return; }
+    this.due = els.length > 0;
     // 1. Le fond, rendu avec une marge pour que la réfraction ait de la matière au-delà des bords
     const pad = 40, q = (this.shot ? 1 : this.cap ? 0.75 : Math.max(0.5, s.config.wallpaper.quality)) * Math.min(dpr, 1.5), tw = Math.max(8, Math.round((W + pad * 2) * q)), th = Math.max(8, Math.round((H + pad * 2) * q));
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
@@ -141,7 +153,7 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
       gl.uniform1f(u.uTint, veil ? 0.38 : small ? Math.min(0.92, tint + 0.24) : tint); gl.uniform1f(u.uAlpha, e.a); gl.uniform1f(u.uShadow, veil || bar ? 0 : k.shadow);
       if (pan) gl.uniform1f(u.uTint, 0.84); gl.uniform1f(u.uClear, clear ? 1 : 0);
       // Verre clair : presque pas de teinte ni de flou, tout se joue sur les bords. Le voile suit la couleur du texte.
-      if (clear) { const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.26 : 0.07) + k.blur * 0.12); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, s.tone ? 0.26 : (e.ink ? 0.2 : 0.13) + photo * 0.1); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17]))); }
+      if (clear) { const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.26 : 0.07) + k.blur * 0.12); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, s.tone ? 0.26 : e.ink ? 0.2 + photo * 0.2 : 0.13 + photo * 0.1); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17]))); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (clear) { gl.uniform1f(u.uAb, k.aberration); gl.uniform3f(u.uTone, ...tone); }
     }

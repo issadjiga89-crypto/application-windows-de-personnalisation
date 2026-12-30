@@ -1,4 +1,4 @@
-import { $, api, store } from '../lib/page.js';
+import { api, store } from '../lib/page.js';
 import { icon, esc } from '../lib/icons.js';
 import { battery, btOn } from '../lib/status.js';
 

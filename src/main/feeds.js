@@ -63,7 +63,8 @@ function freeSpot(items, size, area) {
   const B = { s: [158, 158], m: [330, 158], l: [330, 330] }, [w, h] = B[size] || B.s, G = 14, box = (i) => { const [a, b] = B[i.size] || B.s; return { x: i.x, y: i.y, w: a, h: b }; };
   const hit = (x, y) => items.some((i) => { const b = box(i); return x < b.x + b.w + G - 1 && x + w + G - 1 > b.x && y < b.y + b.h + G - 1 && y + h + G - 1 > b.y; });
   for (let x = area.w - 20 - w; x >= 120; x -= 172) for (let y = area.top + 18; y + h <= area.h - area.bottom - 12; y += 172) if (!hit(x, y)) return { x, y };
-  return { x: Math.round((area.w - w) / 2), y: Math.round((area.h - h) / 2) };
+  // Plus de place : les widgets se posent en escalier, pour rester tous saisissables
+  const n = (items.length % 9) - 4; return { x: Math.round((area.w - w) / 2 + n * 26), y: Math.round((area.h - h) / 2 + n * 22) };
 }
 /** Place vraiment occupée par un widget : ceux sans cadre laissent voir le bureau autour d'eux. */
 function body(i) {

@@ -12,14 +12,24 @@ static class DeskMenu
     [StructLayout(LayoutKind.Sequential)] struct MOUSE { public N.POINT pt; public uint data, flags, time; public IntPtr extra; }
     [DllImport("user32")] static extern IntPtr WindowFromPoint(N.POINT p);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h, uint f);
-    static volatile bool on; static bool ate; static Thread loop; static IntPtr hook; static N.HookProc proc; static volatile N.RECT[] icons;
+    static volatile bool on, set; static bool ate; static Thread loop; static IntPtr hook; static N.HookProc proc; static volatile N.RECT[] icons; static readonly AutoResetEvent wake = new AutoResetEvent(false);
 
     public static bool Set(bool v)
     {
         on = v; if (!v || loop != null) return true;
-        // Fil à part : la souris ne doit jamais attendre le reste du moteur
-        loop = new Thread(() => { proc = Proc; hook = N.SetWindowsHookEx(14, proc, N.GetModuleHandle(null), 0); Application.Run(); }) { IsBackground = true, Priority = ThreadPriority.Highest }; loop.Start();
-        new Thread(() => { for (; ; ) { if (on) Read(); Thread.Sleep(on ? 2200 : 4000); } }) { IsBackground = true }.Start();
+        // Fil à part : la souris ne doit jamais attendre le reste du moteur. Le crochet n'est posé que lorsque le curseur
+        // est sur le bureau nu : dans les applications et les jeux, Nacre ne touche pas à la souris.
+        loop = new Thread(() =>
+        {
+            proc = Proc; var t = new System.Windows.Forms.Timer { Interval = 50 };
+            t.Tick += (s, e) =>
+            {
+                bool want; try { want = ate || (on && Bare(Cursor.Position)); } catch { want = false; } if (want == (hook != IntPtr.Zero)) return;
+                if (want) { icons = null; hook = N.SetWindowsHookEx(14, proc, N.GetModuleHandle(null), 0); set = hook != IntPtr.Zero; wake.Set(); } else { N.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; set = false; }
+            };
+            t.Start(); Application.Run();
+        }) { IsBackground = true, Priority = ThreadPriority.Highest }; loop.Start();
+        new Thread(() => { for (; ; ) { if (set) Read(); wake.WaitOne(set ? 2200 : 60000); } }) { IsBackground = true }.Start();
         return true;
     }
     static void Read()
@@ -33,6 +43,7 @@ static class DeskMenu
         catch { icons = null; }
     }
     /// Vrai si le point touche le bureau lui-même. Les fenêtres traversées par la souris (widgets, dock) sont ignorées.
+    static bool Bare(System.Drawing.Point c) => Screen.PrimaryScreen.Bounds.Contains(c) && Bare(new N.POINT { X = c.X, Y = c.Y });
     static bool Bare(N.POINT p)
     {
         var h = WindowFromPoint(p); if (h == IntPtr.Zero) return false; var top = GetAncestor(h, 2);
@@ -49,7 +60,7 @@ static class DeskMenu
         int m = (int)w; if (code >= 0 && (m == 0x204 || m == 0x205))
         {
             var e = (MOUSE)Marshal.PtrToStructure(l, typeof(MOUSE)); var p = e.pt;
-            if (m == 0x205) { if (ate) { ate = false; ThreadPool.QueueUserWorkItem(_ => Program.Emit("deskMenu", new D { ["x"] = p.X, ["y"] = p.Y })); return (IntPtr)1; } }
+            if (m == 0x205) { if (ate) { ate = false; Program.Later("deskMenu", new D { ["x"] = p.X, ["y"] = p.Y }); return (IntPtr)1; } }
             else if (on && (N.GetAsyncKeyState(0x10) & 0x8000) == 0)
             {
                 var k = icons; bool free = k != null && Screen.PrimaryScreen.Bounds.Contains(p.X, p.Y); if (free) foreach (var r in k) if (p.X >= r.L && p.X < r.R && p.Y >= r.T && p.Y < r.B) { free = false; break; }

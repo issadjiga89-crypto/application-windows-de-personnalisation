@@ -75,8 +75,9 @@ test('minuteur et place des widgets', async () => {
 
 const { Library } = require('../src/main/library');
 test('bibliothèque : copie, catégories, suppression sans toucher à l’original', async () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')), src = path.join(d, 'Plage à moi.jpg'), vid = path.join(d, 'mer.mp4'); fs.writeFileSync(src, 'image'); fs.writeFileSync(vid, 'video');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')), src = path.join(d, 'Plage à moi.jpg'), vid = path.join(d, 'mer.mp4'); fs.writeFileSync(src, Buffer.from('ffd8ffe000104a46494600', 'hex')); fs.writeFileSync(vid, 'video');
   const image = { createFromPath: () => ({ getSize: () => ({ width: 735, height: 414 }), resize: () => ({ toJPEG: () => Buffer.from('v') }) }) }, o = { image, screenWidth: () => 1366, log: () => {} }, dir = path.join(d, 'fonds'), l = new Library(dir, o);
+  const faux = path.join(d, 'abimee.png'); fs.writeFileSync(faux, 'pas une image'); assert.equal((await l.add([faux, path.join(d, 'absente.jpg')], 'Plage')).length, 0, 'image abîmée ou absente refusée');
   const v = await l.add([src, vid], 'Plage'); assert.equal(v.length, 2); const im = v.find((x) => !x.video), mv = v.find((x) => x.video); assert.equal(im.name, 'Plage à moi'); assert.ok(im.small && im.file !== src && fs.existsSync(im.file)); assert.equal(mv.file, vid);
   l.move(im.id, 'Nature'); assert.equal(new Library(dir, o).list().find((x) => x.id === im.id).cat, 'Nature'); l.remove(im.id); l.remove(mv.id); assert.ok(!fs.existsSync(im.file)); assert.ok(fs.existsSync(src) && fs.existsSync(vid), 'les originaux restent');
 });
@@ -122,4 +123,35 @@ test('widgets : jamais sur une icône du bureau, déplacement le plus court', ()
   assert.ok(p && !hit(p, 158, 158)); assert.ok(p.x < 420, 'reste proche'); assert.ok(p.x + 158 <= o.x || p.x >= o.x + 158 || p.y + 158 <= o.y || p.y >= o.y + 158, 'ne recouvre pas un autre widget');
   assert.equal(clearSpot({ ...a, x: 900 }, [], icons, area), null); assert.equal(clearSpot(a, [a], [{ x: 0, y: 0, w: 1366, h: 768 }], area), false);
   assert.equal(clearSpot({ type: 'dossiers', size: 'l', x: 150, y: 60 }, [], icons, area), null, 'le vide à gauche des dossiers laisse voir les icônes');
+});
+test('fichiers : une coupure de courant ou un antivirus ne fait jamais perdre les réglages', () => {
+  const { read, write } = require('../src/main/coffre'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')), f = path.join(d, 'x', 'reglages.json'), logs = [];
+  assert.equal(read(f), undefined); assert.ok(write(f, { a: 1 })); assert.ok(write(f, { a: 2 })); assert.deepEqual(read(f), { a: 2 }); assert.ok(!fs.existsSync(f + '.tmp'));
+  for (const x of ['', '\0\0\0\0\0', '{"a":', 'null']) { fs.writeFileSync(f, x); assert.deepEqual(read(f, (v) => v && typeof v === 'object', (t) => logs.push(t)), { a: 1 }, JSON.stringify(x)); }
+  assert.equal(logs.length, 4); assert.ok(fs.existsSync(f + '.abime')); fs.writeFileSync(f, 'zzz'); assert.ok(write(f, { a: 3 })); assert.deepEqual(read(f), { a: 3 }); assert.deepEqual(JSON.parse(fs.readFileSync(f + '.bak', 'utf8')), { a: 1 }, 'un fichier abîmé ne remplace pas la copie');
+  fs.rmSync(f); assert.deepEqual(read(f), { a: 1 }, 'fichier disparu, copie présente');
+  const g = path.join(d, 'dossier'); fs.mkdirSync(g); assert.equal(write(g, { a: 1 }), false, 'écriture impossible : aucun plantage');
+  const c = new Config(f); c.set({ dock: { size: 61 } }); assert.ok(c.save()); c.set({ dock: { size: 62 } }); assert.ok(c.save()); fs.writeFileSync(f, '\0\0\0\0'); assert.equal(new Config(f).data.dock.size, 61);
+  const b = new Config(path.join(g, 'a', 'b.json')); fs.writeFileSync(path.join(g, 'a'), 'fichier à la place du dossier'); assert.equal(b.save(), false); clearTimeout(b.t);
+});
+test('réglages : un fichier retouché ou un profil reçu ne peut pas rendre Nacre inutilisable', () => {
+  const m = merge(DEFAULTS, { wallpaper: { fps: 0, quality: -3, speed: 1e9, kind: 'autre', palette: ['rouge'], file: null }, dock: { size: 5000, layout: 'spirale', position: 'haut', pins: [null, 3, 'x', { id: 4 }, { id: 'ok' }, { exe: 'C:\\a.exe' }] }, bar: { height: -5, style: 'x' }, glass: { tint: 'a', accent: 'javascript:1', radius: 1e6 }, start: { pins: 'abc' }, tray: { pins: [1, 'a'] }, control: { modules: ['wifi', 'wifi', 3] }, shortcuts: [null, {}, { id: 's', action: 'app', arg: { a: 1 }, keys: 9 }, { id: 't', action: 'dark', keys: 'F2' }], general: { updates: 'jamais', taskbar: '' } });
+  assert.deepEqual([m.wallpaper.fps, m.wallpaper.quality, m.wallpaper.speed, m.wallpaper.kind, m.wallpaper.palette, m.wallpaper.file], [5, 0.25, 4, 'shader', null, '']);
+  assert.deepEqual([m.dock.size, m.dock.layout, m.dock.position, m.dock.pins], [90, 'classic', 'bottom', [{ id: 'ok' }, { exe: 'C:\\a.exe' }]]); assert.deepEqual([m.bar.height, m.bar.style, m.glass.accent, m.glass.radius, m.start.pins, m.tray.pins, m.control.modules], [22, 'clear', DEFAULTS.glass.accent, 60, null, ['a'], ['wifi']]);
+  assert.deepEqual(m.shortcuts.map((s) => [s.id, s.keys, s.arg]), [['s', '', '[object Object]'], ['t', 'F2', '']]); assert.deepEqual([m.general.updates, m.general.taskbar], ['auto', 'hide']);
+  assert.deepEqual(merge(DEFAULTS, DEFAULTS), DEFAULTS, 'les réglages d’origine passent sans changement');
+  // Valeurs au hasard, partout : rien ne plante et chaque valeur garde son type
+  const bad = [null, undefined, NaN, Infinity, -1, 1e12, '', 'x', [], {}, true, [null], { length: 3 }]; let n = 7; const pick = () => bad[(n = (n * 1103515245 + 12345) % 2147483648) % bad.length], fill = (o) => Object.fromEntries(Object.keys(o).map((k) => [k, o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) && pick() !== null ? fill(o[k]) : pick()]));
+  const same = (a, b, at) => { for (const k of Object.keys(b)) { if (b[k] === null) continue; assert.equal(Array.isArray(a[k]) ? 'liste' : typeof a[k], Array.isArray(b[k]) ? 'liste' : typeof b[k], at + k); if (typeof b[k] === 'number') assert.ok(Number.isFinite(a[k]), at + k); if (typeof b[k] === 'object' && !Array.isArray(b[k])) same(a[k], b[k], at + k + '.'); } };
+  for (let i = 0; i < 400; i++) same(merge(DEFAULTS, fill(DEFAULTS)), DEFAULTS, '');
+});
+test('moteur : absent, bloqué ou en panne, Nacre continue et réessaie', async () => {
+  const { Native } = require('../src/main/native'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')), seen = []; fs.mkdirSync(d + '/native');
+  const mk = () => { const n = new Native(d); n.mock = false; n.places = [path.join(d, 'native', 'NacreHost.exe')]; for (const e of ['ready', 'dead', 'log', 'windows']) n.on(e, (x) => seen.push([e, x])); return n; };
+  const wait = async (f, ms = 9000) => { for (let t = 0; t < ms; t += 20) { if (f()) return true; await new Promise((r) => setTimeout(r, 20)); } return false; }, exe = path.join(d, 'native', 'NacreHost.exe');
+  const n = mk(); n.start(); assert.ok(await wait(() => n.fails === 1)); assert.equal(await n.try('ping'), null); fs.writeFileSync(exe, 'pas un programme'); fs.chmodSync(exe, 0o644); assert.ok(await wait(() => n.fails >= 3), 'programme refusé : nouvel essai'); assert.ok(!seen.some((x) => x[0] === 'dead'));
+  // Le programme redevient disponible : tout repart sans intervention
+  fs.writeFileSync(exe, `#!${process.execPath}\nif (process.argv[2]) process.exit(0); const o = (x) => process.stdout.write(JSON.stringify(x) + '\\n'); o({ ev: 'ready', d: {} }); let b = ''; process.stdin.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\\n')) >= 0) { const m = JSON.parse(b.slice(0, i)); b = b.slice(i + 1); if (m.m === 'crash') process.exit(3); if (m.m === 'two') { o({ ev: 'windows', d: 1 }); } o({ id: m.id, r: m.m }); } }).on('end', () => process.exit(0));`); fs.chmodSync(exe, 0o755);
+  assert.ok(await wait(() => seen.some((x) => x[0] === 'ready'))); assert.equal(await n.call('ping'), 'ping'); n.on('windows', () => { throw new Error('erreur de Nacre'); }); assert.equal(await n.call('two'), 'two', 'une erreur dans un événement ne perd pas la réponse');
+  const r = await Promise.allSettled([n.call('crash'), n.call('ping')]); assert.ok(r.every((x) => x.status === 'rejected'), 'les demandes en cours sont libérées tout de suite'); assert.ok(await wait(() => n.p)); assert.ok(await wait(() => seen.filter((x) => x[0] === 'ready').length === 2)); assert.equal(await n.call('ping'), 'ping'); await n.stop(); assert.equal(n.p, null); await n.stop();
 });

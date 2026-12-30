@@ -53,44 +53,56 @@ static class Input
 
     // Appui bref et isolé sur la touche Windows, et Win + X. Installé uniquement si l'une des options est activée ;
     // aucune touche n'est enregistrée ni transmise.
-    static IntPtr hook; static N.HookProc proc; static bool alone, wantTap, wantX, ateX;
+    // Le crochet a son propre fil : une frappe n'attend jamais le reste du moteur, même quand le PC est très chargé.
+    static IntPtr hook; static N.HookProc proc; static bool alone, ateX; static volatile bool wantTap, wantX; static System.Windows.Forms.Control keys;
     static void Neutral() => N.SendInput(2, new[] { K(0xE8, false), K(0xE8, true) }, Marshal.SizeOf(typeof(N.INPUT)));
     public static bool WinKeys(bool tap, bool x)
     {
         wantTap = tap; wantX = x;
-        if (!tap && !x) { if (hook != IntPtr.Zero) N.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; return true; }
-        if (hook != IntPtr.Zero) return true;
-        proc = (code, w, lp) =>
+        if (keys == null)
         {
-            if (code >= 0)
+            if (!tap && !x) return true;
+            using (var ready = new System.Threading.ManualResetEventSlim())
             {
-                var k = (N.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lp, typeof(N.KBDLLHOOKSTRUCT));
-                if (k.extra != Mark)
+                new System.Threading.Thread(() => { proc = OnKey; var k = new System.Windows.Forms.Control(); k.CreateControl(); var _ = k.Handle; keys = k; ready.Set(); System.Windows.Forms.Application.Run(); }) { IsBackground = true, Priority = System.Threading.ThreadPriority.Highest }.Start();
+                ready.Wait(3000);
+            }
+        }
+        bool ok = false; keys.Invoke((Action)(() =>
+        {
+            if (!wantTap && !wantX) { if (hook != IntPtr.Zero) N.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; alone = ateX = false; ok = true; }
+            else { if (hook == IntPtr.Zero) hook = N.SetWindowsHookEx(13, proc, N.GetModuleHandle(null), 0); ok = hook != IntPtr.Zero; }
+        }));
+        return ok;
+    }
+    static IntPtr OnKey(int code, IntPtr w, IntPtr lp)
+    {
+        if (code >= 0)
+        {
+            var k = (N.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lp, typeof(N.KBDLLHOOKSTRUCT));
+            if (k.extra != Mark)
+            {
+                bool win = k.vkCode == 0x5B || k.vkCode == 0x5C, up = ((int)w & 1) == 1;
+                if (k.vkCode == 0x58 && wantX)
                 {
-                    bool win = k.vkCode == 0x5B || k.vkCode == 0x5C, up = ((int)w & 1) == 1;
-                    if (k.vkCode == 0x58 && wantX)
-                    {
-                        // La touche X est retenue pour que le menu de Windows ne s'ouvre pas en plus
-                        if (up) { if (ateX) { ateX = false; return (IntPtr)1; } }
-                        else if (ateX) return (IntPtr)1;
-                        else if ((N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && !Held()) { alone = false; ateX = true; Neutral(); Program.Emit("winX", null); return (IntPtr)1; }
-                    }
-                    // Capture d'écran demandée : le dock et la barre doivent y figurer
-                    if (!up && (k.vkCode == 0x2C || (k.vkCode == 0x53 && (N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && (N.GetAsyncKeyState(0x10) & 0x8000) != 0))) Program.Emit("snapshot", null);
-                    if (win && !up) alone = alone || !Held();
-                    else if (!win) alone = false;
-                    else if (alone)
-                    {
-                        alone = false;
-                        // Une touche neutre empêche l'ouverture du menu Démarrer
-                        if (wantTap) { Neutral(); Program.Emit("winTap", null); }
-                    }
+                    // La touche X est retenue pour que le menu de Windows ne s'ouvre pas en plus
+                    if (up) { if (ateX) { ateX = false; return (IntPtr)1; } }
+                    else if (ateX) return (IntPtr)1;
+                    else if ((N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && !Held()) { alone = false; ateX = true; Neutral(); Program.Later("winX", null); return (IntPtr)1; }
+                }
+                // Capture d'écran demandée : le dock et la barre doivent y figurer
+                if (!up && (k.vkCode == 0x2C || (k.vkCode == 0x53 && (N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && (N.GetAsyncKeyState(0x10) & 0x8000) != 0))) Program.Later("snapshot", null);
+                if (win && !up) alone = alone || !Held();
+                else if (!win) alone = false;
+                else if (alone)
+                {
+                    alone = false;
+                    // Une touche neutre empêche l'ouverture du menu Démarrer
+                    if (wantTap) { Neutral(); Program.Later("winTap", null); }
                 }
             }
-            return N.CallNextHookEx(hook, code, w, lp);
-        };
-        hook = N.SetWindowsHookEx(13, proc, N.GetModuleHandle(null), 0);
-        return hook != IntPtr.Zero;
+        }
+        return N.CallNextHookEx(hook, code, w, lp);
     }
     static bool Held() { foreach (var m in new[] { 0x10, 0x11, 0x12 }) if ((N.GetAsyncKeyState(m) & 0x8000) != 0) return true; return false; }
 }
