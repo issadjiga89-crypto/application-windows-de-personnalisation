@@ -100,6 +100,8 @@ static class Program
         Win["minimize"] = a => { Wins.Guard(H(a)); return Wins.Minimize(H(a), B(a, "quiet")); };
         Win["show"] = a => Wins.Show(H(a), B(a, "quiet"));
         Win["look"] = a => Wins.Look((System.Collections.IEnumerable)a["hwnds"]);
+        Fast["thumbs"] = a => Thumbs.Show((System.Collections.IEnumerable)a["list"]);
+        Fast["thumbsOff"] = a => Thumbs.Hide();
         Bg["icons"] = a => Desktop.Icons();
         Bg["behind"] = a => Desktop.Behind(H(a), I(a, "x"), I(a, "y"), I(a, "w"), I(a, "h"), a.TryGetValue("last", out var l) && l != null ? (long)Convert.ToDouble(l) : 0);
         Win["toggleMax"] = a => { var h = H(a); Wins.Guard(h); N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; };

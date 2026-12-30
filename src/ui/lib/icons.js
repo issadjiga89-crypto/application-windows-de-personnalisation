@@ -1,4 +1,5 @@
 const P = {
+  speed: '<path d="M4.200 17.500a9 9 0 1 1 15.600 0M12 13.500l4-5"/><circle cx="12" cy="13.500" r="1.600" fill="currentColor"/>', undo: '<path d="M8.500 5 4.500 9l4 4M5 9h9a5.500 5.500 0 0 1 0 11h-3"/>',
   up: '<path d="M12 19V5.500M6.500 11 12 5.500 17.500 11"/>', down: '<path d="M12 5v13.500M6.500 13 12 18.500 17.500 13"/>',
   start: '<rect x="4" y="4" width="7" height="7" rx="2.2" fill="currentColor"/><rect x="13" y="4" width="7" height="7" rx="2.2" fill="currentColor"/><rect x="4" y="13" width="7" height="7" rx="2.2" fill="currentColor"/><rect x="13" y="13" width="7" height="7" rx="2.2" fill="currentColor"/>',
   widgets: '<rect x="3.500" y="3.500" width="7.500" height="10" rx="2.200"/><rect x="13" y="3.500" width="7.500" height="5.500" rx="2"/><rect x="13" y="11" width="7.500" height="9.500" rx="2.200"/><rect x="3.500" y="15.500" width="7.500" height="5" rx="2"/>',

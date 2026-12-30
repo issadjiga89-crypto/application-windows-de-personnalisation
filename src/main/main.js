@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, Tray
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const os = require('os');
 const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { Config, DEFAULTS, clone } = require('./config');
@@ -164,7 +165,7 @@ async function apply() {
   const cf = c(), on = cf.enabled;
   registerShortcuts();
   if (!on) {
-    for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights', 'capsule', 'widgets', 'snap']) destroy(n);
+    for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights', 'capsule', 'widgets', 'snap', 'apercu']) destroy(n);
     walls.forEach((w) => alive(w) && w.destroy()); walls = [];
     await native.try('reserve', { top: 0, bottom: 0 }); await native.try('iconsTop', { top: 0 }); await native.try('taskbar', { hide: false }); await native.try('winTap', { on: false });
     await native.try('refreshDesktop');
@@ -368,6 +369,7 @@ function launch(a) {
   spawn('explorer.exe', ['shell:AppsFolder\\' + a.id], { detached: true, stdio: 'ignore' }).unref();
 }
 async function clickItem(key, modifiers) {
+  closeApercu(true);
   const it = model.items.find((i) => i.key === key); if (!it) return;
   if (!it.windows.length || (modifiers && modifiers.newWindow)) return launch(it);
   // La liste reçue par événements peut dater d'un instant : on demande à Windows l'état exact avant de décider
@@ -403,6 +405,53 @@ async function reopen(h, quiet) {
 async function restoreAll() {
   const n = await native.try('restoreAll', {}, 20000); if (n === null) peekTaskbar(20000);
   hud({ icon: 'windows', text: n ? `${n} fenêtre${n > 1 ? 's' : ''} rouverte${n > 1 ? 's' : ''}` : 'Aucune fenêtre réduite' });
+}
+
+// ── Aperçu des fenêtres au survol d'une icône du dock ──
+const AP = { pad: 10, head: 32, h: 140, min: 132, max: 250, m: 26 }; // m : marge laissée à l'ombre
+let ap = null, apT, apN = 0;
+/** Vrai si la musique en cours vient de cette application. */
+const playsIn = (it, a) => { const x = String(a || '').toLowerCase().replace(/\.exe$/, ''), e = base(it.exe || it.target || '').toLowerCase(); return !!x && ((it.id || '').toLowerCase() === x || (e.length > 2 && (x === e || x.startsWith(e + '.') || x.includes('!' + e)))); };
+function closeApercu(now) {
+  if (!ap) return; ap = null; apN++; clearInterval(apT); native.try('thumbsOff'); send(W.apercu, 'apercu', null); send(W.dock, 'apercu', null);
+  setTimeout(() => { if (!ap && alive(W.apercu)) W.apercu.hide(); }, now ? 0 : 170); pollPointer();
+}
+/** Prépare une carte par fenêtre, montre le verre, puis demande à Windows d'y poser l'image vivante. */
+async function openApercu(key) {
+  const it = model.items.find((i) => i.key === key); if (!it || !it.windows.length || !c().enabled || !c().dock.preview || overlay || drag || !shown.dock) return closeApercu(); if (ap && ap.key === key) return;
+  const n = ++apN; if (!alive(W.apercu)) { W.apercu = make('apercu', 'apercu.html', { focusable: false }); top(W.apercu); await new Promise((r) => { W.apercu.webContents.once('did-finish-load', () => setTimeout(r, 90)); setTimeout(r, 2500); }); if (n !== apN) return; }
+  const st = await native.try('look', { hwnds: it.windows.map((w) => w.hwnd) }, 1200), at = (h) => Array.isArray(st) && st.find((x) => x.hwnd === h); if (n !== apN) return;
+  const b = disp().bounds, side = c().dock.position !== 'bottom', ws = it.windows.filter((w) => !at(w.hwnd) || at(w.hwnd).on); if (!ws.length) return closeApercu();
+  const media = lastMedia && lastMedia.title && playsIn(it, lastMedia.app) ? lastMedia : null;
+  const cards = []; let x = AP.pad; for (const w of ws.slice(0, 6)) {
+    const o = shots.get(w.hwnd), r = w.rect || (o && o.from), k = r && r.h > 60 ? r.w / r.h : 1.6, vw = Math.round(Math.max(AP.min, Math.min(AP.max, AP.h * k))); if (cards.length && x + vw + 12 + AP.pad > b.width - 80) break;
+    cards.push({ hwnd: w.hwnd, title: w.title || it.name, min: at(w.hwnd) ? at(w.hwnd).min : w.min, x, y: AP.pad, w: vw + 12, h: AP.head + AP.h + 6, vx: 6, vy: AP.head, vw, vh: AP.h, img: o ? o.img : null }); x += vw + 12 + 6;
+  }
+  const W0 = x - 6 + AP.pad, H0 = AP.pad * 2 + AP.head + AP.h + 6 + (media ? 34 : 0), d = W.dock.getBounds(), q = dockRects[key] || { x: d.width / 2, y: 0, w: 0, h: 0 }, z = dockZone();
+  const px = side ? (c().dock.position === 'left' ? z.x + z.width + 12 : z.x - W0 - 12) : Math.max(b.x + 8, Math.min(b.x + b.width - W0 - 8, d.x + q.x + q.w / 2 - W0 / 2)), py = side ? Math.max(b.y + 8, Math.min(b.y + b.height - H0 - 8, d.y + q.y + q.h / 2 - H0 / 2)) : z.y - H0 - 12;
+  const win = { x: Math.round(px - AP.m), y: Math.round(py - AP.m), width: Math.round(W0 + AP.m * 2), height: Math.round(H0 + AP.m * 2) }; let shot = null;
+  if (ap) { native.try('thumbsOff'); }
+  if (!ap && wins.some((w) => !w.min && w.rect && hits(toDip(w.rect), win))) { const p = toPx(win); shot = await native.try('capture', { x: p.x, y: p.y, w: p.width, h: p.height, div: 1 }, 260); if (n !== apN) return; } else if (ap) shot = ap.shot;
+  const pic0 = await icon(appRef(it), it.name); if (n !== apN) return;
+  ap = { key, box: { x: px, y: py, width: W0, height: H0 }, icon: { x: d.x + q.x, y: d.y + q.y, width: q.w, height: q.h }, side, out: 0, shot, hover: 0 };
+  place(W.apercu, win); send(W.apercu, 'scene', scene(W.apercu)); send(W.apercu, 'apercu', { cards, icon: pic0 && pic0.t, shot, side, media: media && { playing: media.playing } }); showInactive(W.apercu); W.apercu.moveTop(); send(W.dock, 'apercu', key);
+  clearInterval(apT); apT = setInterval(() => watchApercu(cards), 70); await sleep(90); if (n !== apN) return;
+  const slot = (k) => toPx({ x: px + k.x + k.vx, y: py + k.y + k.vy, width: k.vw, height: k.vh }), ok = await native.try('thumbs', { list: cards.map((k) => { const s = slot(k); return { hwnd: k.hwnd, x: s.x, y: s.y, w: s.width, h: s.height }; }) }, 1500); if (n !== apN) return void native.try('thumbsOff');
+  // Sans aperçu de Windows, on montre une image de la fenêtre, relue chaque seconde tant que la carte est ouverte
+  const still = cards.filter((k, i) => { const l = Array.isArray(ok) && ok[i]; if (l) send(W.apercu, 'apercu-img', { hwnd: k.hwnd, live: true }); return !l && !k.min; });
+  while (still.length && n === apN) { for (const k of still) { const s = await native.try('capwin', { hwnd: k.hwnd, max: 520 }, 900); if (n !== apN) return; if (s && s.img) send(W.apercu, 'apercu-img', { hwnd: k.hwnd, img: s.img }); } await sleep(1000); }
+}
+const within = (p, r, m) => p.x >= r.x - m && p.x <= r.x + r.width + m && p.y >= r.y - m && p.y <= r.y + r.height + m;
+/** L'aperçu reste ouvert tant que la souris est sur l'icône, sur les cartes, ou entre les deux. */
+function watchApercu(cards) {
+  if (!ap) return; if (overlay || (fg && fg.fullscreen) || !shown.dock) return closeApercu(); const p = screen.getCursorScreenPoint(), a = ap.box, i = ap.icon;
+  const pont = ap.side ? { x: Math.min(a.x + a.width, i.x), y: i.y, width: Math.max(0, Math.max(i.x, a.x) - Math.min(a.x + a.width, i.x + i.width)), height: i.height } : { x: i.x - 14, y: a.y + a.height, width: i.width + 28, height: Math.max(0, i.y - a.y - a.height) };
+  if (within(p, a, 5) || within(p, i, 4) || within(p, pont, 3)) ap.out = 0; else if (!ap.out) ap.out = Date.now(); else if (Date.now() - ap.out > 240) return closeApercu();
+  const k = cards.find((x) => within(p, { x: a.x + x.x, y: a.y + x.y, width: x.w, height: x.h }, 0)), h = k ? k.hwnd : 0; if (h !== ap.hover) { ap.hover = h; send(W.apercu, 'apercu-sur', h); }
+}
+async function useApercu(h, op) {
+  const w = wins.find((x) => x.hwnd === h), key = ap && ap.key; if (op !== 'close') { closeApercu(true); return w && activate(w); }
+  await onTarget('close', { hwnd: h }); closeApercu(); await sleep(450); const it = key && model.items.find((i) => i.key === key), d = it && dockRects[key]; if (it && it.windows.length && d && within(screen.getCursorScreenPoint(), { x: W.dock.getBounds().x + d.x, y: W.dock.getBounds().y + d.y - 230, width: d.w, height: d.h + 230 }, 130)) openApercu(key);
 }
 
 // ── Animation « génie » ──
@@ -509,7 +558,7 @@ function raise() { if (alive(W.capsule) && W.capsule.isVisible()) W.capsule.move
 let pollT, holdAt = 0; const dwell = { bar: 0, dock: 0 };
 function wanted(n, p, b, full) {
   const k = c()[n], mode = k.hide, on = shown[n];
-  if (full) return false;
+  if (full) return false; if (ap && n === 'dock') return true;
   if (mode === 'never' || overlay === 'launchpad' || (overlay === 'start' && n === 'dock')) return true;
   if (on && overlay && VIEW_BAR.includes(overlay) && (overlay === 'menu' || overlayFrom === n)) return true;
   if (mode === 'smart' && !cover[n]) return true;
@@ -542,7 +591,7 @@ function fitNew() {
 let overlay = null, overlayAt = 0;
 const LIVE = ['control', 'sound', 'network', 'bluetooth', 'battery'];
 async function openOverlay(view, data = {}) {
-  if (!alive(W.overlay)) return;
+  if (!alive(W.overlay)) return; closeApercu(true);
   if (overlay === view && !data.force) return closeOverlay(true);
   if (Date.now() - overlayAt < 180 && overlayLast === view) return; // le clic qui vient de fermer ne doit pas rouvrir
   const b = disp().bounds, was = overlay; overlay = view; if (FROM_DOCK.includes(view) && !data.up && barMode() === 'dock') data = { ...data, up: true }; overlayFrom = data.up ? 'dock' : 'bar';
@@ -984,13 +1033,24 @@ async function files(q) {
 
 // ───────────────────────── Dialogue avec les pages ─────────────────────────
 const MENU_KEYS = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', all: 'Ctrl+A', find: 'Ctrl+F', new: 'Ctrl+N', open: 'Ctrl+O', save: 'Ctrl+S', print: 'Ctrl+P', tab: 'Ctrl+T', closeTab: 'Ctrl+W', full: 'F11', newWindow: 'Ctrl+N', newFolder: 'Ctrl+Shift+N', selectAddress: 'Ctrl+L', back: 'Alt+Left', forward: 'Alt+Right', reopen: 'Ctrl+Shift+T', history: 'Ctrl+H', zoomReset: 'Ctrl+0', zoomIn: 'Ctrl+Plus', zoomOut: 'Ctrl+Minus', reload: 'F5' };
+// ── Annuler : l'état d'avant chaque changement fait dans les réglages. Un curseur qu'on fait glisser ne compte qu'une fois ──
+const undos = []; let undoKey = '', undoAt = 0;
+function keepUndo(key) {
+  const now = Date.now(); if (key && key === undoKey && now - undoAt < 1500) { undoAt = now; return; } undoKey = key; undoAt = now; if (/^(enabled|welcomed)/.test(key)) return;
+  undos.push(JSON.stringify(c())); if (undos.length > 40) undos.shift(); setTimeout(() => send(W.settings, 'undo', undos.length), 0);
+}
 const FOLDERS = { home: 'home', desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
 const api = {
   boot: (_a, w) => ({ pro: pro ? pro.view() : null, scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
-  set: (p) => { setConfig(p); return c(); },
+  set: (p) => { keepUndo(Object.keys(p || {}).map((k) => k + '.' + Object.keys((p[k] && typeof p[k] === 'object' && !Array.isArray(p[k]) && p[k]) || {})).join()); setConfig(p); return c(); },
+  undo: () => { const u = undos.pop(); if (!u) return 0; undoKey = ''; const now = c(); cfg.data = { ...JSON.parse(u), enabled: now.enabled, welcomed: now.welcomed, tour: now.tour }; cfg.saveSoon(); syncClock(); onConfig(true); return undos.length + 1; },
+  'undo-count': () => undos.length,
+  /** Ce que Nacre utilise vraiment, tous ses processus réunis. */
+  usage: () => { const m = app.getAppMetrics(), n = os.cpus().length || 1; return { cpu: Math.round((m.reduce((a, x) => a + x.cpu.percentCPUUsage, 0) ) * 10) / 10, ram: Math.round(m.reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize), 0) / 1024), cores: n, total: Math.round(os.totalmem() / 1073741824), battery: powerMonitor.isOnBatteryPower() }; },
   act: ({ id, arg }) => act(id, arg),
   'dock-click': ({ key, mod }) => clickItem(key, mod),
   'dock-rects': (r) => { dockRects = r; updateCover(); },
+  apercu: (key) => (key ? openApercu(key) : undefined), 'apercu-do': ({ hwnd: h, op }) => useApercu(h, op),
   'dock-mouse': (over) => { if (alive(W.dock)) W.dock.setIgnoreMouseEvents(!over, { forward: true }); },
   'dock-order': (keys) => { const p = c().dock.pins || []; setConfig({ dock: { pins: [...keys.map((k) => p.find((x) => (x.id || x.exe) === k)).filter(Boolean), ...p.filter((x) => !keys.includes(x.id || x.exe))] } }); },
   pin: ({ key, on }) => {
@@ -1019,7 +1079,7 @@ const api = {
   'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y', 'size']) if (k in p) it[k] = p[k]; if ('x' in p || 'size' in p) setTimeout(uncover, 120); if (p.data) it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
   'widget-del': (id) => { widgets = widgets.filter((x) => x.id !== id); saveWidgets(); if (!widgets.length) apply(); },
   'widget-photo': async (id) => { const f = await api['pick-file']('photo'); if (f) api['widget-set']({ id, patch: { data: { url: pathToFileURL(f).href } } }); return !!f; },
-  depart: () => { startWidgets(); setConfig({ wallpaper: { on: true, kind: 'shader', id: 'onde', palette: null }, widgets: { on: true } }); },
+  depart: () => { keepUndo('depart'); startWidgets(); setConfig({ wallpaper: { on: true, kind: 'shader', id: 'onde', palette: null }, widgets: { on: true } }); },
   'goto-pro': () => openSettings('pro'),
   'widget-edit': (id) => { send(W.widgets, 'widget-edit', id); },
   tray: async () => ({ list: await readTray(), pins: c().tray.pins, old: Number((process.getSystemVersion() || '').split('.')[2]) >= 22000 }),
@@ -1089,9 +1149,9 @@ const api = {
       const q = await dialog.showMessageBox(W.settings, { type: 'warning', buttons: ['Importer sans ces raccourcis', 'Tout importer', 'Annuler'], cancelId: 2, defaultId: 0, title: 'Nacre', message: 'Ce profil contient des raccourcis qui ouvrent des programmes ou écrivent du texte.', detail: risky.slice(0, 8).map((s) => `${s.keys} → ${label(s.action)} : ${String(s.arg).slice(0, 80)}`).join('\n') });
       if (q.response === 2) return null; if (q.response === 0) d.shortcuts = d.shortcuts.filter((s) => !risky.includes(s));
     }
-    cfg.replace({ ...d, enabled: c().enabled, welcomed: true, tour: c().tour }); onConfig(true); return 'ok';
+    keepUndo('import'); cfg.replace({ ...d, enabled: c().enabled, welcomed: true, tour: c().tour }); onConfig(true); return 'ok';
   },
-  reset: async (section) => { if (section && DEFAULTS[section]) { cfg.data[section] = clone(DEFAULTS[section]); if (section === 'dock') cfg.data.dock.pins = null; } else cfg.replace({ enabled: c().enabled, welcomed: true, tour: c().tour }); cfg.saveSoon(); onConfig(true); if (!c().dock.pins) loadApps(); return c(); },
+  reset: async (section) => { keepUndo('reset'); if (section && DEFAULTS[section]) { cfg.data[section] = clone(DEFAULTS[section]); if (section === 'dock') cfg.data.dock.pins = null; } else cfg.replace({ enabled: c().enabled, welcomed: true, tour: c().tour }); cfg.saveSoon(); onConfig(true); if (!c().dock.pins) loadApps(); return c(); },
   'open-log': () => shell.openPath(logFile()),
   window: (op, w) => { if (op === 'min') w.minimize(); if (op === 'max') w.isMaximized() ? w.unmaximize() : w.maximize(); if (op === 'close') w.close(); }
 };
@@ -1125,6 +1185,7 @@ app.whenReady().then(async () => {
     if (f && f.app && alive(W.widgets) && W.widgets.isFocusable() && !W.widgets.isFocused()) { W.widgets.setFocusable(false); native.try('widgetLayer', { hwnd: hwnd(W.widgets) }); }
   };
   native.on('foreground', onFg);
+  native.on('thumb', ({ hwnd: h, op }) => useApercu(h, op));
   native.on('snapshot', () => { hold = Date.now() + 4000; for (const w of [W.bar, W.dock, W.capsule]) veil(w, false); });
   native.on('moving', () => alive(W.lights) && W.lights.hide());
   native.on('volume', (v) => { status.volume = { v: v.v, mute: v.mute }; broadcast('status', status); if (!v.first && !overlay && c().capsule.volume && alive(W.capsule) && Date.now() - volAt > 1200) hud({ icon: v.mute ? 'mute' : 'volume', value: v.mute ? 0 : v.v }); });
@@ -1166,7 +1227,7 @@ app.whenReady().then(async () => {
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, uncover, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, uncover, openApercu, closeApercu, ap: () => ap, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault();

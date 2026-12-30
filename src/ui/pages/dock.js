@@ -71,8 +71,13 @@ function frame() {
   if (busy) { G && G.kick(120); kick(); } else report(); placeTip();
 }
 
+// Aperçu des fenêtres : après un court arrêt sur l'icône, ou tout de suite si un aperçu est déjà ouvert
+let vu = null, vuT = 0, vise = null;
+function apercu() { const it = over && !drag && hot && els.has(hot) ? els.get(hot).it : null, k = it && it.windows && it.windows.length && cfg().preview ? hot : null; if (k === vise) return; vise = k; clearTimeout(vuT); if (k && k !== vu) vuT = setTimeout(() => { if (vise === k && !dock.down) api('apercu', k); }, vu ? 90 : 380); }
+// Refermé alors que la souris est encore sur l'icône : il ne se rouvre pas tant qu'elle n'en est pas sortie
+on('apercu', (k) => { vu = k; clearTimeout(vuT); if (!k) vise = over ? hot : null; placeTip(); });
 function placeTip() {
-  const k = cfg(); if (!hot || !over || !k.labels || drag || !els.has(hot)) return void tip.classList.remove('on');
+  apercu(); const k = cfg(); if (!hot || !over || vu || !k.labels || drag || !els.has(hot)) return void tip.classList.remove('on');
   const e = els.get(hot), r = e.getBoundingClientRect(); if (tip.textContent !== e.it.name) tip.textContent = e.it.name; const t = tip.getBoundingClientRect();
   if (k.position === 'bottom') { tip.style.left = Math.max(6, Math.min(innerWidth - t.width - 6, r.x + r.width / 2 - t.width / 2)) + 'px'; tip.style.top = r.y - t.height - 12 + 'px'; }
   else { tip.style.top = r.y + r.height / 2 - t.height / 2 + 'px'; tip.style.left = (k.position === 'left' ? r.right + 18 : r.x - t.width - 18) + 'px'; }

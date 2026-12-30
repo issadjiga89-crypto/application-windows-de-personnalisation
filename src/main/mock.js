@@ -37,6 +37,7 @@ module.exports = (host) => {
       case 'files': return a.q.length > 1 ? [{ name: a.q + ' - notes.docx', path: 'C:\\Users\\Moi\\Documents\\' + a.q + ' - notes.docx', type: '.docx' }] : [];
       case 'trash': return { count: 3, size: 1024 };
       case 'look': return a.hwnds.map((h) => { const w = wins.find((x) => x.hwnd === h); return { hwnd: h, on: !!w, min: !!w && w.min, fg: !!w && h === wins[2]?.hwnd, shown: !!w }; });
+      case 'thumbs': return a.list.map(() => false);
       case 'icons': return [];
       case 'behind': return { no: true };
       case 'minimize': case 'show': wins = wins.map((w) => (w.hwnd === a.hwnd ? { ...w, min: m === 'minimize' } : w)); host.emit('windows', wins); return true;
