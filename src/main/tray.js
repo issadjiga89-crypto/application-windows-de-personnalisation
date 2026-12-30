@@ -24,4 +24,17 @@ const O = (k, t) => ({ t: t || OPEN[k][0], act: ['open-win', k] }), A = (t, id, 
 const winx = () => [O('apps'), O('power'), O('events'), O('system'), O('devices'), O('network'), O('disks'), O('computer'), O('shell'), O('shelladmin'), 0, O('taskmgr'), O('settings'), O('explorer'), A('Rechercher', 'spotlight'), A('Exécuter…', 'win-do', 'run'), 0, { t: 'Arrêter ou se déconnecter', sub: [A('Verrouiller', 'lock'), A('Se déconnecter…', 'logoff'), A('Mettre en veille', 'sleep'), 0, A('Redémarrer…', 'restart'), A('Éteindre…', 'shutdown')] }, A('Bureau', 'desktop')];
 /** Clic droit sur la barre ou le dock : l'équivalent du menu de la barre des tâches. */
 const taskbar = (wins) => [O('taskmgr'), A('Afficher le bureau', 'desktop'), A('Vue des fenêtres', 'taskview'), ...(wins ? [{ t: 'Ranger les fenêtres', sub: [A('En cascade', 'win-do', 'cascade'), A('Empilées', 'win-do', 'stack'), A('Côte à côte', 'win-do', 'side'), 0, A('Choisir un emplacement…', 'layouts')] }, A('Rouvrir les fenêtres réduites', 'restore-all')] : []), 0, A('Icônes cachées', 'tray'), A('Clavier tactile', 'win-do', 'keyboard'), A('Notifications', 'notifications'), 0, A('Montrer la barre des tâches (20 s)', 'taskbar-peek', 20000), O('taskbar'), A('Réglages de la barre et du dock…', 'settings', 'dock')];
-module.exports = { clean, winx, taskbar, OPEN };
+/** Clic droit sur le bureau vide. `s` : état des icônes ; `o` : ce qui est actif dans Nacre. */
+const desk = (s, o) => { const K = (t, op, check) => ({ t, check, call: ['desk-do', op] }), S = (t, p, check) => ({ t, check, call: ['set', p] }); return [
+  { t: 'Affichage', icon: 'apps', sub: [...(s ? [K('Grandes icônes', 'size:96', s.size >= 72), K('Icônes moyennes', 'size:48', s.size >= 40 && s.size < 72), K('Petites icônes', 'size:32', s.size < 40), 0, K('Réorganiser automatiquement', 'auto', s.auto), K('Aligner sur la grille', 'grid', s.grid), 0] : []), K('Afficher ou masquer les icônes', 'icons'), S('Afficher les widgets', { widgets: { on: !o.widgets } }, o.widgets)] },
+  ...(s ? [{ t: 'Trier par', icon: 'layout', sub: [K('Nom', 'sort:name'), K('Date de modification', 'sort:date'), K('Type', 'sort:type'), K('Taille', 'sort:size')] }] : []),
+  { ...K('Actualiser', 'refresh'), icon: 'restart' }, 0,
+  { ...K('Coller', 'paste'), icon: 'file', off: !o.files },
+  { t: 'Nouveau', icon: 'plus', sub: [{ t: 'Dossier', icon: 'folder', call: ['new-folder'] }, { t: 'Document texte', icon: 'text', call: ['new-text'] }, 0, { t: 'Note sur le bureau', icon: 'pencil', call: ['widget-add', { type: 'notes', size: 'm' }] }] }, 0,
+  { t: 'Fond d’écran', icon: 'image', sub: [{ ...A('Fond suivant', 'wallpaper-next'), icon: 'shuffle' }, 0, ...o.walls.map((w) => ({ t: w.name, check: w.on, act: ['wallpaper-set', w.id] })), 0, A('Tous les fonds…', 'settings', 'fonds')] },
+  { t: 'Widgets', icon: 'widgets', sub: [A('Ajouter un widget…', 'widgets'), { t: 'Écran de départ', call: ['depart'] }, 0, A('Réglages des widgets…', 'settings', 'widgets')] },
+  { t: 'Dock', icon: 'dock', sub: [['classic', 'Classique'], ['compact', 'Compact'], ['islands', 'Îlots'], ['full', 'Pleine largeur']].map(([v, t]) => S(t, { dock: { layout: v } }, o.layout === v)) },
+  ...(o.profils ? [{ t: 'Profils', icon: 'bolt', sub: [...o.profils.map((p) => ({ t: p.name, check: p.on, call: ['pro-force', p.on ? null : p.id] })), 0, A('Gérer les profils…', 'settings', 'pro')] }] : []), 0,
+  { ...K('Ouvrir PowerShell ici', 'term'), icon: 'terminal' }, { ...A('Paramètres d’affichage', 'url', 'ms-settings:display'), icon: 'desktop' }, { ...A('Personnaliser Nacre…', 'settings'), icon: 'gear' }, 0, K('Menu classique de Windows', 'classic')
+]; };
+module.exports = { clean, winx, taskbar, desk, OPEN };

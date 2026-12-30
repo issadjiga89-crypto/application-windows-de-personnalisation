@@ -167,7 +167,7 @@ async function apply() {
   if (!on) {
     for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights', 'capsule', 'widgets', 'snap', 'apercu']) destroy(n);
     walls.forEach((w) => alive(w) && w.destroy()); walls = [];
-    await native.try('reserve', { top: 0, bottom: 0 }); await native.try('iconsTop', { top: 0 }); await native.try('taskbar', { hide: false }); await native.try('winTap', { on: false });
+    await native.try('reserve', { top: 0, bottom: 0 }); await native.try('iconsTop', { top: 0 }); await native.try('taskbar', { hide: false }); await native.try('winTap', { on: false }); await native.try('deskMenu', { on: false });
     await native.try('refreshDesktop');
     broadcast('scene', scene(W.settings));
     return;
@@ -206,6 +206,7 @@ async function apply() {
   await native.try('iconsTop', { top: barOn() && cf.bar.hide === 'smart' && cf.bar.shiftIcons ? Math.round(barH() * sf) : 0 });
   layout(); setTimeout(holdPlaces, 400);
   await native.try('winTap', { on: cf.general.winTap !== 'none', x: cf.general.winX });
+  await native.try('deskMenu', { on: cf.general.deskMenu });
   await syncWalls();
   pushDock(); placeLights();
 }
@@ -665,6 +666,18 @@ async function readTray() {
 }
 const popMenu = (items, at = {}) => { const d = disp().bounds, up = at.up ?? false; return openOverlay('menu', { items, x: at.x ?? 12, y: at.y ?? (up ? d.height - 90 : barTop() + 6), up, side: at.side || 'start', force: true }); };
 /** Menu Win + X, au-dessus du bouton Applications du dock quand il est en bas. */
+/** Menu du bureau, à l'endroit exact du clic. */
+let deskAt = { x: 0, y: 0 };
+async function openDeskMenu(p) {
+  if (!c().enabled) return; deskAt = p; const d = disp().bounds, q = toDip({ x: p.x, y: p.y, width: 1, height: 1 }), s = await native.try('deskState', {}, 900), k = c().wallpaper; let files = false; try { files = require('electron').clipboard.readBuffer('FileNameW').length > 0; } catch { /* presse-papiers occupé */ }
+  const near = [...new Set([WALLS.find((w) => w.id === k.id), ...['onde', 'soie', 'lagon', 'couchant', 'aurore', 'cite'].map((i) => WALLS.find((w) => w.id === i))])].filter((w) => w && openWall(w)).slice(0, 6);
+  return popMenu(traylib.desk(s, { files, widgets: c().widgets.on, layout: c().dock.layout, walls: near.map((w) => ({ id: w.id, name: w.name, on: k.on && k.kind === 'shader' && k.id === w.id })), profils: pro && pro.ok ? pro.view().prof.list.map((x) => ({ id: x.id, name: x.name, on: pro.view().prof.active === x.id })) : null }), { x: q.x - d.x, y: q.y - d.y });
+}
+async function deskDo(op) {
+  if (op === 'term') return void spawn('powershell.exe', ['-NoExit'], { cwd: app.getPath('desktop'), detached: true, stdio: 'ignore', shell: false }).on('error', (e) => log('terminal', e.message)).unref();
+  await closeOverlay(false); await sleep(op === 'classic' || op === 'paste' ? 60 : 0); const ok = await native.try('deskDo', { op, x: deskAt.x, y: deskAt.y }, 4000);
+  if (!ok) hud({ icon: 'info', text: 'Windows n’a pas accepté', sub: 'Essaie avec le menu classique : Maj + clic droit.' }); else setTimeout(uncover, 1200);
+}
 function openWinX(at) {
   if (at) return popMenu(traylib.winx(), at); const r = dockRects['@apps'], d = disp().bounds;
   if (r && alive(W.dock) && c().dock.position === 'bottom') { const o = dockBounds(); return popMenu(traylib.winx(), { x: o.x - d.x + r.x + r.w / 2, y: d.height - dockThick() - dockGap() - 12, up: true, side: r.x < 120 ? 'start' : 'center' }); }
@@ -1106,6 +1119,8 @@ const api = {
   power: () => native.try('power'), 'power-set': ({ k, v }) => native.try('powerSet', { k, v }), 'power-mode': (mode) => native.try('powerMode', { mode }),
   close: (refocus) => closeOverlay(refocus !== false),
   'menu-key': async (k) => { const h = fg && fg.app ? fg.hwnd : 0; await closeOverlay(false); if (!h || !MENU_KEYS[k]) return; if ((await onTarget('keysTo', { hwnd: h, combo: MENU_KEYS[k] })) === false) hud({ icon: 'keyboard', text: 'La fenêtre n’a pas répondu' }); },
+  'desk-do': (op) => deskDo(String(op)),
+  'new-text': async () => { await closeOverlay(false); const d = app.getPath('desktop'); let n = 'Nouveau document texte.txt'; for (let i = 2; fs.existsSync(path.join(d, n)); i++) n = `Nouveau document texte (${i}).txt`; try { fs.writeFileSync(path.join(d, n), '', { flag: 'wx' }); hud({ icon: 'text', text: 'Document créé sur le bureau', sub: n }); } catch (e) { log('document', e.message); hud({ icon: 'text', text: 'Création impossible' }); } },
   'new-folder': async () => { await closeOverlay(false); const d = app.getPath('desktop'); let n = 'Nouveau dossier'; for (let i = 2; fs.existsSync(path.join(d, n)); i++) n = `Nouveau dossier (${i})`; try { fs.mkdirSync(path.join(d, n)); hud({ icon: 'folder', text: 'Dossier créé sur le bureau', sub: n }); } catch (e) { log('dossier', e.message); hud({ icon: 'folder', text: 'Création impossible' }); } },
   folder: (k) => { closeOverlay(false); if (k === 'pc') return exec('explorer.exe', ['shell:MyComputerFolder']); if (k === 'downloads') { seenAt = Date.now(); if (fresh) { fresh = 0; pushDock(); } } if (FOLDERS[k]) return shell.openPath(app.getPath(FOLDERS[k])); },
   'item-windows': async ({ key, op }) => { const it = model.items.find((i) => i.key === key); if (!it) return; if (op === 'close') it.windows.forEach((w) => onTarget('close', { hwnd: w.hwnd })); if (op === 'min') for (const w of it.windows) if (!w.min) await minimize(w.hwnd); if (op === 'new') launch(it); },
@@ -1192,6 +1207,7 @@ app.whenReady().then(async () => {
   native.on('dragStart', startDrag); native.on('dragEnd', endDrag);
   native.on('winTap', () => { const m = c().general.winTap; if (m !== 'none') act(m); });
   native.on('winX', () => openWinX());
+  native.on('deskMenu', openDeskMenu);
   native.on('explorerRestarted', () => { setTimeout(readTray, 6000); if (alive(W.widgets)) destroy('widgets'); setTimeout(() => apply().catch(() => {}), 2500); wallJob = wallJob.then(() => sleep(1500)).then(() => doWalls(true)).catch(() => {}); });
   if (PRO) try {
     pro = await PRO.start({

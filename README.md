@@ -23,7 +23,7 @@ Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, 
 *Interface réelle de Nacre, avec des applications et des données d'exemple.*
 
 ## Utiliser
-Lance `Nacre-Installation-1.9.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+Lance `Nacre-Installation-1.10.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
 | Par défaut | Action |
 |---|---|
@@ -46,6 +46,7 @@ Lance `Nacre-Installation-1.9.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + M
 - **Widgets** : 18 modèles (`src/ui/lib/widgets.js`). Météo par Open-Meteo, monnaies par ExchangeRate-API, crypto par CoinGecko ; seule la ville saisie est transmise.
 - **Fonds** : 20 fonds animés (`src/ui/lib/shaders.js`), 23 photos libres et tes propres images, rangés par catégorie.
 - **Aperçu des fenêtres** : au survol d'une icône du dock, image vivante fournie par Windows (`native/NacreHost/Thumbs.cs`).
+- **Menu du bureau** : clic droit sur une zone vide, sous-menus au survol (`native/NacreHost/DeskMenu.cs`). Maj + clic droit garde celui de Windows.
 - **Mises à jour** : Nacre lit la dernière version publiée sur GitHub, télécharge l'installeur, contrôle son empreinte SHA-256 et s'installe en silence (`src/main/updater.js`, Réglages > Général).
 - **Écran de veille** : automatique ou Ctrl + Alt + V, avec verrouillage de Windows en option.
 - **Icônes** : chaque application reçoit une tuile de même forme (`src/main/iconart.js`).

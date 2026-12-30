@@ -40,7 +40,7 @@ static class Desktop
 
     // ── Icônes du bureau : décalées sous la barre de menus, sans toucher à la place laissée aux fenêtres ──
     static int iconsTop;
-    static IntPtr IconList()
+    public static IntPtr IconList()
     {
         var pm = N.FindWindow("Progman", null);
         var dv = pm == IntPtr.Zero ? IntPtr.Zero : N.FindWindowEx(pm, IntPtr.Zero, "SHELLDLL_DefView", null);

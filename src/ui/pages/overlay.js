@@ -29,11 +29,39 @@ const VIEWS = {
     res.onmousemove = (e) => { const r = e.target.closest('.r'); if (r && +r.dataset.i !== sel && (e.movementX || e.movementY)) { sel = +r.dataset.i; paint(); } }; res.onclick = (e) => { const r = e.target.closest('.r'); if (r) { sel = +r.dataset.i; run(e.ctrlKey); } };
     setTimeout(() => inp.focus(), 30); go(); return v;
   },
+  /** Menus en cascade : un sous-menu s'ouvre dès que le curseur passe sur sa ligne, comme dans Windows. */
   menu(d) {
-    const v = el('<div class="view"></div>'), m = el('<div class="menu" data-glass="soft" role="menu"></div>');
-    d.items.forEach((i) => { if (!i) return m.append(document.createElement('hr')); const b = el(`<button role="menuitem"><span>${i.check ? '✓ ' : ''}${esc(i.t)}</span>${i.hint ? `<small>${esc(i.hint)}</small>` : i.sub ? icon('chevron', 14, 2) : ''}</button>`); b.onclick = async () => { if (i.sub) return api('menu', { items: i.sub, x: d.x, y: d.y, up: d.up, side: d.side }); if (i.key) return api('menu-key', i.key); if (i.folder) return api('folder', i.folder); await api('close', true); if (i.act) api('act', { id: i.act[0], arg: i.act[1] }); if (i.call) api(i.call[0], i.call[1]); }; m.append(b); });
-    v.append(m); requestAnimationFrame(() => { const w = m.offsetWidth, h = m.offsetHeight; let x = d.side === 'center' ? d.x - w / 2 : d.side === 'end' ? d.x - w : d.x, y = d.up ? d.y - h : d.y; m.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; m.style.top = Math.max(4, Math.min(innerHeight - h - 8, y)) + 'px'; m.style.transformOrigin = d.up ? '50% 100%' : '20% 0'; G.kick(350); });
-    const key = (e) => { const b = [...m.querySelectorAll('button')]; let i = b.findIndex((x) => x.classList.contains('sel')); if (e.key === 'ArrowDown') i++; else if (e.key === 'ArrowUp') i--; else if (e.key === 'Enter' && b[i]) return b[i].click(); else return; b.forEach((x) => x.classList.remove('sel')); b[(i + b.length) % b.length].classList.add('sel'); }; addEventListener('keydown', key); cleanup = () => removeEventListener('keydown', key);
+    const v = el('<div class="view"></div>'), open = []; let t = 0, last = { x: 0, y: 0 }, via = 0; // open : un panneau par niveau
+    const cut = (n) => { while (open.length > n) { const p = open.pop(); p.m.remove(); if (p.from) p.from.classList.remove('ouv'); } G.kick(200); };
+    const run = async (i) => { if (i.off) return; if (i.key) return api('menu-key', i.key); if (i.folder) return api('folder', i.folder); await api('close', true); if (i.act) api('act', { id: i.act[0], arg: i.act[1] }); if (i.call) api(i.call[0], i.call[1]); };
+    const mark = (n, b) => { open[n].m.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); if (b) { b.classList.add('sel'); b.scrollIntoView({ block: 'nearest' }); } };
+    function panel(items, n, from) {
+      const m = el('<div class="menu" data-glass="soft" role="menu"></div>'), ic = items.some((i) => i && i.icon), ck = items.some((i) => i && i.check !== undefined);
+      items.forEach((i) => {
+        if (!i) return m.append(document.createElement('hr'));
+        const b = el(`<button role="menuitem" ${i.sub ? 'aria-haspopup="true"' : ''} ${i.off ? 'aria-disabled="true"' : ''}>${ic ? `<i>${i.icon ? icon(i.icon, 17) : i.check ? icon('check', 14, 2.6) : ''}</i>` : ck ? `<i>${i.check ? icon('check', 14, 2.6) : ''}</i>` : ''}<span>${esc(i.t)}</span>${i.sub ? icon('chevron', 13, 2.2) : i.hint ? `<small>${esc(i.hint)}</small>` : ''}</button>`); b.item = i;
+        b.onmouseenter = (e) => {
+          clearTimeout(t); mark(n, b); const cur = open[n + 1]; if (cur && cur.from === b) return;
+          // En route vers le sous-menu ouvert, on traverse parfois d'autres lignes en biais : on lui laisse le temps d'arriver
+          let vers = false; if (cur) { const r = cur.m.getBoundingClientRect(); vers = cur.left ? e.clientX < last.x - 1 : e.clientX > last.x + 1; vers = vers && e.clientY > r.top - 60 && e.clientY < r.bottom + 60; }
+          t = setTimeout(() => { if (i.sub) drop(b, n); else cut(n + 1); }, vers ? 280 : i.sub ? 70 : cur ? 90 : 0);
+        };
+        b.onclick = () => (i.sub ? drop(b, n) : run(i)); m.append(b);
+      });
+      if (n) m.onmouseenter = () => { clearTimeout(t); mark(n - 1, from); }; v.append(m); open[n] = { m, from }; return m;
+    }
+    function drop(b, n, focus) {
+      clearTimeout(t); if (open[n + 1] && open[n + 1].from === b) { if (focus) mark(n + 1, open[n + 1].m.querySelector('button')); return; } cut(n + 1); mark(n, b); b.classList.add('ouv');
+      const m = panel(b.item.sub, n + 1, b), r = b.getBoundingClientRect(), o = open[n].m.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, left = o.right + w + 4 > innerWidth - 8 || (n && open[n].left && o.left - w - 4 > 8); open[n + 1].left = left;
+      m.style.left = Math.max(8, left ? o.left - w - 3 : o.right + 3) + 'px'; m.style.top = Math.max(4, Math.min(innerHeight - h - 8, d.up ? r.bottom - h + 6 : r.top - 6)) + 'px'; m.style.transformOrigin = `${left ? 100 : 0}% ${d.up ? 90 : 10}%`; m.classList.add('fly'); if (focus) mark(n + 1, m.querySelector('button')); G.kick(320);
+    }
+    const m0 = panel(d.items, 0); requestAnimationFrame(() => { const w = m0.offsetWidth, h = m0.offsetHeight; let x = d.side === 'center' ? d.x - w / 2 : d.side === 'end' ? d.x - w : d.x, y = d.up ? d.y - h : d.y; if (!d.up && y + h > innerHeight - 8 && d.y - h > 4) y = d.y - h; m0.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; m0.style.top = Math.max(4, Math.min(innerHeight - h - 8, y)) + 'px'; m0.style.transformOrigin = d.up ? '50% 100%' : '10% 0'; G.kick(350); });
+    const move = (e) => { if (Date.now() - via > 40) { via = Date.now(); last = { x: e.clientX, y: e.clientY }; } }; v.addEventListener('mousemove', move);
+    const key = (e) => {
+      const n = open.length - 1, b = [...open[n].m.querySelectorAll('button:not([aria-disabled])')]; let i = b.findIndex((x) => x.classList.contains('sel')); const at = b[i];
+      if (e.key === 'ArrowDown') mark(n, b[(i + 1) % b.length]); else if (e.key === 'ArrowUp') mark(n, b[(i < 1 ? b.length : i) - 1]); else if (e.key === 'ArrowRight' && at && at.item.sub) drop(at, n, true); else if (e.key === 'ArrowLeft' && n) cut(n); else if (e.key === 'Enter' && at) at.item.sub ? drop(at, n, true) : run(at.item); else return; e.preventDefault();
+    };
+    addEventListener('keydown', key); cleanup = () => { clearTimeout(t); removeEventListener('keydown', key); };
     return v;
   },
   control(d = {}, pane = null) {

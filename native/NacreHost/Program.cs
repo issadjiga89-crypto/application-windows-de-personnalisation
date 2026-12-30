@@ -100,6 +100,9 @@ static class Program
         Win["minimize"] = a => { Wins.Guard(H(a)); return Wins.Minimize(H(a), B(a, "quiet")); };
         Win["show"] = a => Wins.Show(H(a), B(a, "quiet"));
         Win["look"] = a => Wins.Look((System.Collections.IEnumerable)a["hwnds"]);
+        Fast["deskMenu"] = a => DeskMenu.Set(B(a, "on"));
+        Bg["deskState"] = a => DeskMenu.State();
+        Bg["deskDo"] = a => DeskMenu.Do(S(a, "op"), I(a, "x"), I(a, "y"));
         Fast["thumbs"] = a => Thumbs.Show((System.Collections.IEnumerable)a["list"]);
         Fast["thumbsOff"] = a => Thumbs.Hide();
         Bg["icons"] = a => Desktop.Icons();
