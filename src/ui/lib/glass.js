@@ -127,7 +127,7 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     const { p, u } = this.g, light = k.tone === 'light' || (k.tone === 'auto' && !s.dark);
     const tint = light ? 0.42 + k.tint * 0.58 : k.tint; // le texte sombre exige un verre plus laiteux
     gl.useProgram(p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...(light ? [0.985, 0.99, 1] : k.tone === 'blue' ? [0.035, 0.1, 0.23] : [0.035, 0.035, 0.05]));
+    gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...(light ? [0.985, 0.99, 1] : s.tone ? s.tone : k.tone === 'blue' ? [0.035, 0.1, 0.23] : [0.035, 0.035, 0.05]));
     gl.uniform1f(u.uLod, 5.2 + Math.log2(q)); gl.uniform1f(u.uAb, k.aberration);
     for (const e of els) {
       const veil = e.kind === 'veil', bar = e.kind === 'bar', small = e.kind === 'soft', ex = veil || bar ? 0 : 40;

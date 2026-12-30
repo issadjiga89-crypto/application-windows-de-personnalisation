@@ -1,11 +1,11 @@
 import { $, api, on, start, store } from '../lib/page.js';
 import { icon, art, LOGO, esc } from '../lib/icons.js';
 import { Glass } from '../lib/glass.js';
-import { CATALOG, SIZES, DEMO, byType, draw as wdraw } from '../lib/widgets.js';
+import { CATALOG, SIZES, DEMO, byType, draw as wdraw, loadPro } from '../lib/widgets.js';
 import { Wall, quad, timeOf } from '../lib/wall.js';
-const root = $('#app'); let page = 'accueil', apps = [], all = [], mine = [], sc = {}, minis = [];
+const root = $('#app'); let PRO = null; let page = 'accueil', apps = [], all = [], mine = [], sc = {}, minis = [];
 const { boot } = await start({ glass: false, scene: (s) => { minis = minis.filter((m) => { if (m.cv.isConnected) { m.setScene(s); return true; } m.on = false; m.gl && m.gl.getExtension('WEBGL_lose_context')?.loseContext(); m.gl = null; return false; }); } });
-sc = boot.shortcutState; const cfg = () => store.scene.config;
+await loadPro(boot); sc = boot.shortcutState; const cfg = () => store.scene.config;
 const get = (p) => p.split('.').reduce((o, k) => o[k], cfg());
 const put = (p, v) => { const o = {}; let c = o; const ks = p.split('.'); ks.forEach((k, i) => { c[k] = i === ks.length - 1 ? v : {}; c = c[k]; }); const c2 = JSON.parse(JSON.stringify(cfg())); let t = c2; ks.slice(0, -1).forEach((k) => { t = t[k]; }); t[ks[ks.length - 1]] = v; store.scene = { ...store.scene, config: c2 }; minis.forEach((m) => m.setScene(store.scene)); refreshMini(); return api('set', o); };
 const toast = (t) => { document.querySelectorAll('.toast').forEach((x) => x.remove()); const e = document.createElement('div'); e.className = 'toast'; e.setAttribute('role', 'status'); e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 2400); };
@@ -27,7 +27,7 @@ const cache = new Map();
 function thumb(cv, w, t = 31) { ogl.viewport(0, 0, 480, 300); owall.draw({ kind: 'shader', ...w }, { screen: { w: 1600, h: 1000 }, off: { x: 0, y: 0 }, view: { w: 1600, h: 1000 }, t }); cv.width = 480; cv.height = 300; cv.getContext('2d').drawImage(oc, 0, 0); }
 /** Les vignettes d'origine sont des images toutes prêtes ; seules les couleurs personnelles sont dessinées, une par image affichée. */
 let thQ = []; function thNext() { const f = thQ.shift(); if (!f) return; f(); requestAnimationFrame(thNext); }
-function thumbs() { document.querySelectorAll('canvas[data-w]').forEach((c) => { const w = JSON.parse(c.dataset.w), k = c.dataset.w, m = cache.get(k), wd = boot.walls.find((x) => x.id === w.id), std = wd && (!w.palette || JSON.stringify(w.palette) === JSON.stringify(wd.palettes[0][1])); c.width = 480; c.height = 300; if (std) { const im = new Image(); im.onload = () => { if (!hover || hover.c !== c) c.getContext('2d').drawImage(im, 0, 0, 480, 300); }; im.src = `../thumbs/${w.id}.jpg`; } else if (m) { c.width = 480; c.height = 300; c.getContext('2d').drawImage(m, 0, 0); } else { if (!thQ.length) requestAnimationFrame(thNext); thQ.push(() => { if (!c.isConnected) return; thumb(c, w); const o = new OffscreenCanvas(480, 300); o.getContext('2d').drawImage(c, 0, 0); if (cache.size > 60) cache.clear(); cache.set(k, o); }); } c.closest('button').onmouseenter = () => { hover = { c, w, t0: performance.now(), last: 0 }; }; c.closest('button').onmouseleave = () => { hover = null; }; }); }
+function thumbs() { document.querySelectorAll('canvas[data-w]').forEach((c) => { const w = JSON.parse(c.dataset.w), k = c.dataset.w, m = cache.get(k), wd = boot.walls.find((x) => x.id === w.id), std = wd && !wd.pro && (!w.palette || JSON.stringify(w.palette) === JSON.stringify(wd.palettes[0][1])); c.width = 480; c.height = 300; if (std) { const im = new Image(); im.onload = () => { if (!hover || hover.c !== c) c.getContext('2d').drawImage(im, 0, 0, 480, 300); }; im.src = `../thumbs/${w.id}.jpg`; } else if (m) { c.width = 480; c.height = 300; c.getContext('2d').drawImage(m, 0, 0); } else { if (!thQ.length) requestAnimationFrame(thNext); thQ.push(() => { if (!c.isConnected) return; thumb(c, w); const o = new OffscreenCanvas(480, 300); o.getContext('2d').drawImage(c, 0, 0); if (cache.size > 60) cache.clear(); cache.set(k, o); }); } c.closest('button').onmouseenter = () => { hover = { c, w, t0: performance.now(), last: 0 }; }; c.closest('button').onmouseleave = () => { hover = null; }; }); }
 requestAnimationFrame(function f(n) { requestAnimationFrame(f); if (hover && hover.c.isConnected && n - hover.last > 40) { hover.last = n; thumb(hover.c, hover.w, 31 + (n - hover.t0) / 400); } });
 
 // ── Mini-bureau ──
@@ -60,11 +60,11 @@ const h2 = (t, reset) => `<h2>${t}${reset ? `<button class="link" data-reset="${
 const head = (t, l) => `<h1>${t}</h1><p class="lead">${l}</p>`;
 
 // ── Fonds rangés par catégorie ──
-const CATS = ['Verre bleu', 'Plage', 'Coucher de soleil', 'Nature', 'Ville', 'Ambiances']; let cat = 'Verre bleu', mineW = [], photos = [];
-const cats = () => ['Tout', ...CATS, ...new Set(mineW.map((m) => m.cat).filter((c) => !CATS.includes(c) && c !== 'Mes images')), 'Mes images'];
+const CATS = ['Verre bleu', 'Plage', 'Coucher de soleil', 'Nature', 'Ville', 'Ambiances'], PCAT = [...new Set(boot.walls.filter((w) => w.pro).map((w) => w.cat))]; let cat = 'Verre bleu', mineW = [], photos = [];
+const cats = () => ['Tout', ...CATS, ...PCAT, ...new Set(mineW.map((m) => m.cat).filter((c) => !CATS.includes(c) && c !== 'Mes images')), 'Mes images'];
 function wallCards(w) {
   const ok = (c) => cat === 'Tout' || c === cat, on = (f) => (w.kind === 'file' && w.file === f ? 'on' : ''), M = mineW.filter((m) => ok(m.cat) || cat === 'Mes images');
-  return boot.walls.filter((x) => ok(x.cat)).map((x) => `<button class="wp ${w.kind === 'shader' && w.id === x.id ? 'on' : ''}" data-wall="${x.id}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: x.id, palette: w.id === x.id ? w.palette : null }))}'></canvas><em>Animé</em></span><b>${x.name}</b><small>${x.note}</small></button>`).join('') +
+  return boot.walls.filter((x) => ok(x.cat)).map((x) => `<button class="wp ${w.kind === 'shader' && w.id === x.id ? 'on' : ''}" data-wall="${x.id}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: x.id, palette: w.id === x.id ? w.palette : null }))}'></canvas><em>${x.pro ? 'Pro' : 'Animé'}</em></span><b>${x.name}</b><small>${x.note}</small></button>`).join('') +
     photos.filter((p) => ok(p.cat)).map((p) => `<button class="wp ${on('photo:' + p.id)}" data-img="photo:${p.id}"><span class="im"><img src="${esc(p.url)}" alt="" loading="lazy"></span><b>${esc(p.name)}</b><small>Photo : ${esc(p.by)}</small></button>`).join('') +
     M.map((m) => `<div class="wp ${on(m.file)}"><button class="im" data-img="${esc(m.file)}" aria-label="${esc(m.name)}">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : m.video ? `<video src="${esc(m.url)}" preload="metadata" muted></video>` : `<img src="${esc(m.url)}" alt="" loading="lazy">`}</button><b>${esc(m.name)}</b><small>${m.small ? `Petite image (${m.w} px), un peu floue en plein écran` : esc(m.cat)}</small><span class="wmv"><select data-mcat="${m.id}" aria-label="Catégorie de ${esc(m.name)}">${[...CATS, 'Mes images'].map((c) => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><button data-mdel="${m.id}" title="Retirer de Nacre" aria-label="Retirer">${icon('trash', 16)}</button></span></div>`).join('') +
     `<button class="wp" data-madd><span class="im"><span class="add">${icon('plus', 28)}</span></span><b>Ajouter des images</b><small>${cat === 'Tout' || cat === 'Mes images' ? 'Une ou plusieurs, photos ou vidéos' : `Rangées dans « ${esc(cat)} »`}</small></button>`;
@@ -183,6 +183,8 @@ function render(anim = true) {
 }
 root.addEventListener('click', async (e) => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
+  if (d.pro && PRO) return PRO.click(t);
+  if (PRO && ((d.wadd && byType(d.wadd).pro) || (d.wall && boot.walls.find((x) => x.id === d.wall)?.pro)) && !boot.pro.ok) { page = 'pro'; render(); return PRO.need(); }
   if (d.wadd) { await api('widget-add', { type: d.wadd, size: d.z }); return toast(`${byType(d.wadd).name} ajouté sur ton bureau`); }
   if (d.wdel) return api('widget-del', d.wdel);
   if ('stp' in d) { await api('set', { start: { pins: null } }); return toast('Choix automatique rétabli'); }
@@ -226,8 +228,9 @@ root.addEventListener('input', (e) => {
   if ('accent' in d) live('glass.accent', t.value);
   if (d.col) { const cur = boot.walls.find((x) => x.id === cfg().wallpaper.id) || boot.walls[0], p = [...(cfg().wallpaper.palette || cur.palettes[0][1])]; p[+d.col] = t.value; live('wallpaper.palette', p); }
 });
+root.addEventListener('submit', (e) => { e.preventDefault(); if (PRO && 'pform' in e.target.dataset) PRO.submit(e.target); });
 root.addEventListener('change', async (e) => {
-  const t = e.target, d = t.dataset;
+  const t = e.target, d = t.dataset; if (d.pf && PRO) return PRO.change(t);
   if (d.mcat) { mineW = await api('mine-cat', { id: d.mcat, cat: t.value }); return render(false); }
   if (d.sel) await put(d.sel, typeof get(d.sel) === 'number' ? +t.value : t.value);
   if (d.act) { const a = act(t.value); if (a.arg === 'app' && !apps.length) apps = (await api('apps')) || []; await setSc(d.act, { action: t.value, arg: a.arg === 'zone' ? 'left' : '' }); render(false); }
@@ -242,5 +245,10 @@ on('widgets', (l) => { mine = l; if (page === 'widgets') render(false); });
 const loadAll = () => api('apps-all').then((l) => { all = l || []; if (page === 'applis') render(false); });
 on('apps', () => { if (page === 'applis') loadAll(); });
 on('goto', (p) => { if (PAGES[p]) { page = p; if (p === 'applis') loadAll(); if (p === 'widgets') loadMine(); render(); } });
+if (boot.pro) {
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '../../pro/ui/page.css'; document.head.append(l);
+  PRO = (await import('../../pro/ui/page.js')).default({ boot, api, on, cfg, row, rows, h2, head, esc, icon, toast, redraw: () => { if (page === 'pro') render(false); }, goto: (p) => { page = p; if (p === 'widgets') loadMine(); render(); } });
+  PAGES.pro = PRO.page; NAV.splice(1, 0, ['pro', 'bolt', 'Nacre Pro']);
+}
 addEventListener('resize', refreshMini);
 render();

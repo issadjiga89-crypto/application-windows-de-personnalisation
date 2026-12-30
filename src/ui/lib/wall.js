@@ -21,7 +21,7 @@ export function quad(gl) {
 }
 
 let walls = [];
-export const setWalls = (w) => { walls = w; };
+export const setWalls = (w) => { walls = w; for (const x of w) if (x.glsl) SHADERS[x.id] = x.glsl; };
 export const palette = (w) => {
   const def = walls.find((x) => x.id === w.id) || walls[0];
   const p = Array.isArray(w.palette) && w.palette.length === 5 ? w.palette : def ? def.palettes[0][1] : ['#111111', '#333333', '#666666', '#999999', '#ffffff'];

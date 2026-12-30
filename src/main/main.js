@@ -24,6 +24,9 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) { app.exit(0); }
 
+// Module privé Nacre Pro : absent du dépôt public, Nacre fonctionne entièrement sans lui
+let PRO = null, pro = null; try { PRO = require('../pro/index'); WALLS.push(...PRO.WALLS); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('pro', e.message); }
+const openWall = (w) => !w.pro || !!(pro && pro.ok);
 let cfg, native, tray, quitting = false;
 const W = {};            // barre, dock, overlay, hud, fx, lights, settings
 let walls = [];          // une fenêtre de fond par écran
@@ -127,7 +130,7 @@ function scene(w) {
   return {
     config: c(), dims: dockDims(), barMode: barMode(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
     eco: batterySaver && c().wallpaper.pauseBattery, hidden: !!(fg && fg.fullscreen), covered: !!(fg && fg.max && !fg.desktop),
-    fileUrl: wallUrl(c().wallpaper.file), dark: nativeTheme.shouldUseDarkColors
+    fileUrl: wallUrl(c().wallpaper.file), tone: pro ? pro.tone(c().glass.tone) : null, dark: nativeTheme.shouldUseDarkColors
   };
 }
 const pushScene = () => all().forEach((w) => send(w, 'scene', scene(w)));
@@ -672,7 +675,7 @@ function hud(d, ms = 1500) {
 // ───────────────────────── Actions ─────────────────────────
 const label = (id) => (ACTIONS.find((a) => a.id === id) || {}).label;
 async function nextWallpaper() {
-  const k = c().wallpaper, all = [...WALLS.map((w) => ({ name: w.name, cat: w.cat, set: { kind: 'shader', id: w.id, palette: null } })), ...PHOTOS.map((p) => ({ name: p.name, cat: p.cat, set: { kind: 'file', file: 'photo:' + p.id } })), ...library.list().map((m) => ({ name: m.name, cat: m.cat, mine: true, set: { kind: 'file', file: m.file } }))];
+  const k = c().wallpaper, all = [...WALLS.filter(openWall).map((w) => ({ name: w.name, cat: w.cat, set: { kind: 'shader', id: w.id, palette: null } })), ...PHOTOS.map((p) => ({ name: p.name, cat: p.cat, set: { kind: 'file', file: 'photo:' + p.id } })), ...library.list().map((m) => ({ name: m.name, cat: m.cat, mine: true, set: { kind: 'file', file: m.file } }))];
   const l = all.filter((x) => !k.rotateCat || (k.rotateCat === '@mine' ? x.mine : x.cat === k.rotateCat)), pool = l.length ? l : all;
   const i = pool.findIndex((x) => x.set.kind === k.kind && (k.kind === 'shader' ? x.set.id === k.id : x.set.file === k.file)), w = pool[(i + 1) % pool.length];
   setConfig({ wallpaper: w.set }); hud({ icon: 'image', text: w.name, sub: w.cat });
@@ -706,7 +709,7 @@ async function act(id, arg) {
     case 'toggle-dock': return setConfig({ dock: { on: !c().dock.on } });
     case 'toggle-bar': return setConfig({ bar: { on: !c().bar.on } });
     case 'wallpaper-next': return nextWallpaper();
-    case 'wallpaper-set': { const w = WALLS.find((x) => x.id === arg); if (w) { setConfig({ wallpaper: { kind: 'shader', id: w.id, palette: null } }); hud({ icon: 'image', text: w.name }); } return; }
+    case 'wallpaper-set': { const w = WALLS.find((x) => x.id === arg); if (w && openWall(w)) { setConfig({ wallpaper: { kind: 'shader', id: w.id, palette: null } }); hud({ icon: 'image', text: w.name }); } return; }
     case 'taskbar-peek': return peekTaskbar(typeof arg === 'number' ? arg : undefined);
     case 'app': return launch(appById(arg) || (arg && /\.exe$/i.test(arg) ? { exe: arg, name: base(arg) } : null));
     case 'open': if (arg) { const e = await shell.openPath(arg); if (e) hud({ icon: 'folder', text: 'Introuvable : ' + base(arg) }); } return;
@@ -865,6 +868,7 @@ let applyT;
 /** Change la vitesse sans faire sauter l'image. */
 function syncClock() { const v = c().wallpaper.speed, n = Date.now(); if (v !== clock.speed) { clock.base += ((n - clock.at) / 1000) * clock.speed; clock.at = n; clock.speed = v; } }
 function setConfig(p) {
+  if (pro) { p = pro.allow(p); if (!p) return; }
   const before = JSON.stringify([c().shortcuts, c().enabled]);
   cfg.set(p); syncClock(); onConfig(before !== JSON.stringify([c().shortcuts, c().enabled]));
 }
@@ -930,7 +934,7 @@ async function files(q) {
 const MENU_KEYS = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', all: 'Ctrl+A', find: 'Ctrl+F', new: 'Ctrl+N', open: 'Ctrl+O', save: 'Ctrl+S', print: 'Ctrl+P', tab: 'Ctrl+T', closeTab: 'Ctrl+W', full: 'F11', newWindow: 'Ctrl+N', newFolder: 'Ctrl+Shift+N', selectAddress: 'Ctrl+L', back: 'Alt+Left', forward: 'Alt+Right', reopen: 'Ctrl+Shift+T', history: 'Ctrl+H', zoomReset: 'Ctrl+0', zoomIn: 'Ctrl+Plus', zoomOut: 'Ctrl+Minus', reload: 'F5' };
 const FOLDERS = { home: 'home', desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
 const api = {
-  boot: (_a, w) => ({ scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
+  boot: (_a, w) => ({ pro: pro ? pro.view() : null, scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
   set: (p) => { setConfig(p); return c(); },
   act: ({ id, arg }) => act(id, arg),
   'dock-click': ({ key, mod }) => clickItem(key, mod),
@@ -956,13 +960,14 @@ const api = {
   'mine-cat': ({ id, cat }) => library.move(id, cat),
   'veille-stop': () => stopVeille(),
   'veille-boot': () => { const w = widgets.find((x) => x.type === 'meteo' && x.data.ville); return { media: lastMedia, city: c().veille.weather && w ? w.data.ville : null }; },
-  feed: ({ kind, arg }) => feeds.get(kind, arg),
+  feed: ({ kind, arg }) => (pro && String(kind).startsWith('pro-') ? pro.feed(kind, arg) : feeds.get(kind, arg)),
   timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
   widgets: () => widgets,
-  'widget-add': ({ type, size }) => { const it = addWidget(type, size); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; },
+  'widget-add': ({ type, size }) => { if (String(type).startsWith('pro-') && !(pro && pro.ok)) return null; const it = addWidget(type, size); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; },
   'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y', 'size']) if (k in p) it[k] = p[k]; if (p.data) it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
   'widget-del': (id) => { widgets = widgets.filter((x) => x.id !== id); saveWidgets(); if (!widgets.length) apply(); },
   'widget-photo': async (id) => { const f = await api['pick-file']('photo'); if (f) api['widget-set']({ id, patch: { data: { url: pathToFileURL(f).href } } }); return !!f; },
+  'goto-pro': () => openSettings('pro'),
   'widget-edit': (id) => { send(W.widgets, 'widget-edit', id); },
   tray: async () => ({ list: await readTray(), pins: c().tray.pins, old: Number((process.getSystemVersion() || '').split('.')[2]) >= 22000 }),
   'tray-click': async ({ hwnd: h, uid, how }) => { await closeOverlay(false); await sleep(60); const ok = await native.try('trayClick', { hwnd: h, uid, how, direct: c().tray.direct }, 5000); if (!ok) hud({ icon: 'info', text: 'Cette icône n’est plus là' }); setTimeout(readTray, 1500); },
@@ -1072,6 +1077,13 @@ app.whenReady().then(async () => {
   native.on('winTap', () => { const m = c().general.winTap; if (m !== 'none') act(m); });
   native.on('winX', () => openWinX());
   native.on('explorerRestarted', () => { setTimeout(readTray, 6000); if (alive(W.widgets)) destroy('widgets'); setTimeout(() => apply().catch(() => {}), 2500); wallJob = wallJob.then(() => sleep(1500)).then(() => doWalls(true)).catch(() => {}); });
+  if (PRO) try {
+    pro = await PRO.start({
+      app, config: c, set: setConfig, log, broadcast, hud, open: openUri, matches, apps: () => apps, wins: () => wins, onBattery: () => powerMonitor.isOnBatteryPower(), fetch: (u, o) => require('electron').net.fetch(u, o),
+      icon: async (a) => { const i = await icon(appRef(a), a.name); return i && i.t; }, widgetSet: (id, data) => api['widget-set']({ id, patch: { data } }),
+      pickFolder: async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; }
+    }); Object.assign(api, pro.api);
+  } catch (e) { log('Nacre Pro', e.stack); pro = null; }
   let first = true;
   native.on('ready', async () => {
     ignoreOwn();
@@ -1099,7 +1111,7 @@ app.whenReady().then(async () => {
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, startVeille, stopVeille, veille: () => veille, library, timer, updater, updRun, updInstall, updIdle, note, say, hud });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault();
