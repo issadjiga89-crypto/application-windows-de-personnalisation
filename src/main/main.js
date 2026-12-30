@@ -12,7 +12,7 @@ const { ACTIONS, ZONES, WINDOWS_PAGES } = require('./actions');
 const { score, calc, ENGINES, isUrl } = require('./search');
 const filter = require('./filter');
 const { Worker } = require('worker_threads');
-const { Feeds, Timer, freeSpot } = require('./feeds');
+const { Feeds, Timer, freeSpot, clearSpot } = require('./feeds');
 const WALLS = require('../ui/lib/walls.json');
 const LAYOUTS = require('../ui/lib/layouts.json');
 const PHOTOS = require('../ui/photos/photos.json');
@@ -657,7 +657,21 @@ function startWidgets(quiet) {
 }
 function addWidget(type, size, quiet) {
   const b = disp().bounds, dockB = c().dock.on && c().dock.position === 'bottom' ? dockThick() + dockGap() : 0;
-  const it = { id: 'w' + Date.now().toString(36) + widN++, type: String(type), size: ['s', 'm', 'l'].includes(size) ? size : 's', data: {}, ...freeSpot(widgets, size, { w: b.width, h: b.height, top: c().bar.on ? barH() : 0, bottom: dockB }) }; widgets.push(it); saveWidgets(quiet); return it;
+  const it = { id: 'w' + Date.now().toString(36) + widN++, type: String(type), size: ['s', 'm', 'l'].includes(size) ? size : 's', data: {}, ...freeSpot(widgets, size, { w: b.width, h: b.height, top: c().bar.on ? barH() : 0, bottom: dockB }) }; widgets.push(it); saveWidgets(quiet); setTimeout(uncover, 700); return it;
+}
+
+// ── Icônes du bureau : un widget ne doit jamais en cacher une. C'est lui qui se décale, les icônes ne bougent pas ──
+let iconBusy = false, crowded = '';
+async function uncover() {
+  if (iconBusy || !c().enabled || !c().widgets.on || !c().widgets.avoid || !alive(W.widgets) || !widgets.length) return; iconBusy = true;
+  try {
+    const l = await native.try('icons', {}, 5000), b = disp().bounds; if (!Array.isArray(l) || !l.length) return;
+    const icons = l.map((r) => toDip(r)).map((r) => ({ x: r.x - b.x, y: r.y - b.y, w: r.width, h: r.height })).filter((r) => r.x < b.width && r.y < b.height && r.x + r.w > 0 && r.y + r.h > 0);
+    const area = { w: b.width, h: b.height, top: barOn() ? barH() : 0, bottom: c().dock.on && c().dock.position === 'bottom' ? dockThick() + dockGap() : 0 }; let moved = 0; const stuck = [];
+    for (const it of widgets) { const p = clearSpot(it, widgets, icons, area); if (p) { Object.assign(it, p); moved++; } else if (p === false) stuck.push(it.id); }
+    if (moved) { log('widgets décalés pour libérer des icônes :', moved); saveWidgets(); }
+    const k = stuck.join(); if (k && k !== crowded) hud({ icon: 'widgets', text: 'Un widget cache des icônes', sub: 'Plus assez de place : réduis-le ou retire-le.' }, 5000); crowded = k;
+  } finally { iconBusy = false; }
 }
 
 // ── Dispositions : panneau affiché quand on glisse une fenêtre vers le haut de l'écran ──
@@ -1002,7 +1016,7 @@ const api = {
   timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
   widgets: () => widgets,
   'widget-add': ({ type, size }) => { if (String(type).startsWith('pro-') && !(pro && pro.ok)) return null; const it = addWidget(type, size); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; },
-  'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y', 'size']) if (k in p) it[k] = p[k]; if (p.data) it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
+  'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y', 'size']) if (k in p) it[k] = p[k]; if ('x' in p || 'size' in p) setTimeout(uncover, 120); if (p.data) it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
   'widget-del': (id) => { widgets = widgets.filter((x) => x.id !== id); saveWidgets(); if (!widgets.length) apply(); },
   'widget-photo': async (id) => { const f = await api['pick-file']('photo'); if (f) api['widget-set']({ id, patch: { data: { url: pathToFileURL(f).href } } }); return !!f; },
   depart: () => { startWidgets(); setConfig({ wallpaper: { on: true, kind: 'shader', id: 'onde', palette: null }, widgets: { on: true } }); },
@@ -1108,6 +1122,7 @@ app.whenReady().then(async () => {
     const was = fg && fg.fullscreen, cov = fg && fg.max; if (f && !(alive(W.settings) && f.hwnd === hwnd(W.settings))) fg = f; else if (f) fg = { ...f, caption: null };
     syncCapsule(); broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen) || cov !== (fg && fg.max)) { pushScene(); for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else showInactive(w); } raise(); }
     updateCover(); pushDock(); placeLights();
+    if (f && f.app && alive(W.widgets) && W.widgets.isFocusable() && !W.widgets.isFocused()) { W.widgets.setFocusable(false); native.try('widgetLayer', { hwnd: hwnd(W.widgets) }); }
   };
   native.on('foreground', onFg);
   native.on('snapshot', () => { hold = Date.now() + 4000; for (const w of [W.bar, W.dock, W.capsule]) veil(w, false); });
@@ -1146,12 +1161,12 @@ app.whenReady().then(async () => {
   setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
   setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media) || (alive(W.capsule) && c().capsule.media) || (alive(W.widgets) && widgets.some((x) => x.type === 'musique'))) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
-  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000); setInterval(watchIdle, 5000); setTimeout(readTray, 9000); setInterval(() => { if (c().enabled && c().tray.pins.length) readTray(); }, 10000);
+  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000); setInterval(watchIdle, 5000); setTimeout(uncover, 8000); setInterval(() => { if (!cover.dock || !fg || fg.desktop) uncover(); }, 8000); setTimeout(readTray, 9000); setInterval(() => { if (c().enabled && c().tray.pins.length) readTray(); }, 10000);
   powerMonitor.on('lock-screen', () => { if (veille.length && !c().veille.lock) { veilleAt = 0; stopVeille(); } });
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, uncover, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault();

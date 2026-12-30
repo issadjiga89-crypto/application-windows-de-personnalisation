@@ -212,6 +212,27 @@ static class Desktop
         var pm = N.FindWindow("Progman", null); if (pm != IntPtr.Zero && N.GetWindow(h, 4) != pm) N.SetWindowLongPtr(h, -8, pm);
         return N.SetWindowPos(h, (IntPtr)1, 0, 0, 0, 0, 0x4013);
     }
+    [DllImport("kernel32")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, IntPtr n, uint t, uint f);
+    [DllImport("kernel32")] static extern bool VirtualFreeEx(IntPtr p, IntPtr a, IntPtr n, uint t);
+    [DllImport("kernel32")] static extern bool ReadProcessMemory(IntPtr p, IntPtr a, byte[] b, IntPtr n, out IntPtr r);
+    /// Place occupée par chaque icône du bureau, en pixels d'écran. Lecture seule : aucune icône n'est déplacée.
+    public static object Icons()
+    {
+        var o = new List<Dictionary<string, object>>(); var l = IconList(); if (l == IntPtr.Zero || !N.IsWindowVisible(l)) return o;
+        if (N.SendMessageTimeout(l, 0x1004, IntPtr.Zero, IntPtr.Zero, 2, 500, out var cnt) == IntPtr.Zero) return null; int n = Math.Min(400, (int)cnt); if (n < 1) return o;
+        N.GetWindowThreadProcessId(l, out var pid); var p = N.OpenProcess(0x1000 | 0x8 | 0x10 | 0x20, false, pid); if (p == IntPtr.Zero) return null;
+        // Une case neuve par icône : à zéro, elle demande le rectangle complet, dessin et nom compris
+        var mem = VirtualAllocEx(p, IntPtr.Zero, (IntPtr)(16 * n), 0x3000, 4);
+        try
+        {
+            if (mem == IntPtr.Zero) return null; N.GetWindowRect(l, out var w);
+            for (int i = 0; i < n; i++) if (N.SendMessageTimeout(l, 0x100E, (IntPtr)i, mem + 16 * i, 2, 300, out _) == IntPtr.Zero) return null;
+            var b = new byte[16 * n]; if (!ReadProcessMemory(p, mem, b, (IntPtr)b.Length, out _)) return null;
+            for (int i = 0; i < n; i++) { int L = BitConverter.ToInt32(b, 16 * i), T = BitConverter.ToInt32(b, 16 * i + 4), R = BitConverter.ToInt32(b, 16 * i + 8), B = BitConverter.ToInt32(b, 16 * i + 12); if (R > L && B > T) o.Add(new Dictionary<string, object> { ["x"] = w.L + L, ["y"] = w.T + T, ["w"] = R - L, ["h"] = B - T }); }
+        }
+        finally { if (mem != IntPtr.Zero) VirtualFreeEx(p, mem, IntPtr.Zero, 0x8000); N.CloseHandle(p); }
+        return o;
+    }
     public static string CurrentWallpaper() { var s = new StringBuilder(520); N.SystemParametersInfo(0x73, 520, s, 0); return s.ToString(); }
     public static void RefreshDesktop() { var w = CurrentWallpaper(); if (!string.IsNullOrEmpty(w)) N.SystemParametersInfo(20, 0, w, 2); }
 

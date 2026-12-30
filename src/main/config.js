@@ -19,7 +19,7 @@ const DEFAULTS = {
   glass: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff', live: true },
   start: { style: 'panel', pins: null, recents: true },
   capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true, notes: true },
-  widgets: { on: true, style: 'glass' },
+  widgets: { on: true, style: 'glass', avoid: true },
   tray: { pins: [], direct: false },
   veille: { on: true, delay: 5, lock: false, media: true, weather: true, lockImage: false },
   apps: { hidden: [], shown: [] },

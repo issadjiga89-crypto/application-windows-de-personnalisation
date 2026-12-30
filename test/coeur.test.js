@@ -115,3 +115,11 @@ test('mises à jour : téléchargement coupé puis repris, fichier modifié refu
   fs.appendFileSync(u.file(), 'x'); u.set({ phase: 'ready' }); assert.equal(u.take(), null, 'fichier modifié après coup'); await u.check(); bad = true; assert.equal((await u.download()).phase, 'error'); assert.ok(!fs.existsSync(u.file()) && !fs.existsSync(u.file() + '.part'));
   const n = mk('1.6.0'); assert.deepEqual([n.begin(), n.begin()], ['ok', null]); assert.equal((await n.check()).phase, 'none'); srv.close(); srv.closeAllConnections(); assert.deepEqual([(await n.check()).phase, n.s.err], ['error', 'check']);
 });
+
+test('widgets : jamais sur une icône du bureau, déplacement le plus court', () => {
+  const { clearSpot } = require('../src/main/feeds'), area = { w: 1366, h: 768, top: 28, bottom: 90 }, icons = []; for (let i = 0; i < 14; i++) icons.push({ x: 4 + 76 * Math.floor(i / 6), y: 40 + 100 * (i % 6), w: 74, h: 86 });
+  const hit = (a, w, h) => icons.some((i) => a.x < i.x + i.w && a.x + w > i.x && a.y < i.y + i.h && a.y + h > i.y), a = { type: 'calendrier', size: 's', x: 21, y: 392 }, o = { type: 'systeme', size: 's', x: 193, y: 392 }, p = clearSpot(a, [a, o], icons, area);
+  assert.ok(p && !hit(p, 158, 158)); assert.ok(p.x < 420, 'reste proche'); assert.ok(p.x + 158 <= o.x || p.x >= o.x + 158 || p.y + 158 <= o.y || p.y >= o.y + 158, 'ne recouvre pas un autre widget');
+  assert.equal(clearSpot({ ...a, x: 900 }, [], icons, area), null); assert.equal(clearSpot(a, [a], [{ x: 0, y: 0, w: 1366, h: 768 }], area), false);
+  assert.equal(clearSpot({ type: 'dossiers', size: 'l', x: 150, y: 60 }, [], icons, area), null, 'le vide à gauche des dossiers laisse voir les icônes');
+});

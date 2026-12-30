@@ -65,4 +65,17 @@ function freeSpot(items, size, area) {
   for (let x = area.w - 20 - w; x >= 120; x -= 172) for (let y = area.top + 18; y + h <= area.h - area.bottom - 12; y += 172) if (!hit(x, y)) return { x, y };
   return { x: Math.round((area.w - w) / 2), y: Math.round((area.h - h) / 2) };
 }
-module.exports = { Feeds, Timer, freeSpot, codes, COINS };
+/** Place vraiment occupée par un widget : ceux sans cadre laissent voir le bureau autour d'eux. */
+function body(i) {
+  const [w, h] = { s: [158, 158], m: [330, 158], l: [330, 330] }[i.size] || [158, 158];
+  if (i.type === 'accueil' && i.size === 'l') return { x: i.x, y: i.y + 46, w: 306, h: 240 }; if (i.type === 'dossiers') return { x: i.x + 98, y: i.y + 14, w: 232, h: 302 }; return { x: i.x, y: i.y, w, h };
+}
+const over = (a, b, m) => a.x < b.x + b.w + m && a.x + a.w + m > b.x && a.y < b.y + b.h + m && a.y + a.h + m > b.y;
+/** Place la plus proche où le widget ne cache aucune icône. Renvoie null s'il est déjà bien placé, false s'il n'y a pas de place. */
+function clearSpot(it, items, icons, area) {
+  const at = (x, y) => body({ ...it, x, y }), blind = (b) => icons.some((i) => over(b, i, -5)); if (!blind(at(it.x, it.y))) return null;
+  const others = items.filter((o) => o !== it).map(body), [w, h] = { s: [158, 158], m: [330, 158], l: [330, 330] }[it.size] || [158, 158]; let best = false, d0 = Infinity;
+  for (let y = area.top + 12; y + h <= area.h - area.bottom - 8; y += 10) for (let x = 12; x + w <= area.w - 12; x += 10) { const d = (x - it.x) ** 2 + (y - it.y) ** 2; if (d >= d0) continue; const b = at(x, y); if (icons.some((i) => over(b, i, 4)) || others.some((o) => over(b, o, 10))) continue; d0 = d; best = { x, y }; }
+  return best;
+}
+module.exports = { clearSpot, Feeds, Timer, freeSpot, codes, COINS };
