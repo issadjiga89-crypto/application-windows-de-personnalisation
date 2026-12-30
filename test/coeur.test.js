@@ -118,6 +118,19 @@ test('mises à jour : téléchargement coupé puis repris, fichier modifié refu
   const n = mk('1.6.0'); assert.deepEqual([n.begin(), n.begin()], ['ok', null]); assert.equal((await n.check()).phase, 'none'); srv.close(); srv.closeAllConnections(); assert.deepEqual([(await n.check()).phase, n.s.err], ['error', 'check']);
 });
 
+test('mises à jour : GitHub limité sur un Wi-Fi partagé, la page web prend le relais', async (t) => {
+  const data = crypto.randomBytes(5000), sha = crypto.createHash('sha256').update(data).digest('hex'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nacre-')); let pages = true, tag = 'v1.10.6', html = `<a href="x">Nacre-Installation-1.10.6.exe</a><span>sha256:${sha}</span> Source code (zip)`;
+  const srv = http.createServer((q, s) => {
+    if (q.url === '/api') { s.writeHead(403); return s.end('{}'); } if (!pages) { s.writeHead(500); return s.end(); } if (q.url === '/releases/latest') { s.writeHead(302, { location: '/releases/tag/' + tag }); return s.end(); }
+    if (q.url.startsWith('/releases/tag/')) return s.end(`<meta property="og:url" content="/x/releases/tag/${tag}" />`); if (q.url.startsWith('/releases/expanded_assets/')) return s.end(html);
+    const m = /=(\d+)-(\d*)/.exec(q.headers.range || ''); if (!m) return s.end(data); const z = m[2] ? +m[2] : data.length - 1; s.writeHead(206, { 'content-range': `bytes ${m[1]}-${z}/${data.length}` }); s.end(data.subarray(+m[1], z + 1));
+  }); t.after(() => { srv.close(); srv.closeAllConnections(); }); await new Promise((r) => srv.listen(0, r)); const vide = async (...a) => { const r = await fetch(...a); Object.defineProperty(r, 'url', { value: '' }); return r; }; // comme Electron
+  const b = `http://127.0.0.1:${srv.address().port}/`, u = new Updater({ dir, version: '1.10.5', fetch: vide, api: b + 'api', files: b + 'f/', pages: b + 'releases/', stall: 3000 });
+  assert.deepEqual([(await u.check()).phase, u.rel.version, u.rel.size, u.rel.sha], ['available', '1.10.6', 5000, sha]); assert.equal((await u.download()).phase, 'ready'); assert.ok(u.take());
+  const n = (h, v = tag) => { html = h; tag = v; return new Updater({ dir, version: '1.10.5', fetch, api: b + 'api', files: b + 'f/', pages: b + 'releases/', stall: 3000 }); };
+  let x = n('Nacre-Installation-1.10.6.exe Source code sha256:' + sha); assert.deepEqual([(await x.check()).phase, x.s.why], ['error', 'limite'], 'sans empreinte à côté de l’installeur, rien n’est proposé'); x = n(html, 'v1.10.5'); assert.equal((await x.check()).phase, 'none'); pages = false; x = n(html, 'v1.10.6'); assert.equal((await x.check()).phase, 'error');
+});
+
 test('widgets : jamais sur une icône du bureau, déplacement le plus court', () => {
   const { clearSpot } = require('../src/main/feeds'), area = { w: 1366, h: 768, top: 28, bottom: 90 }, icons = []; for (let i = 0; i < 14; i++) icons.push({ x: 4 + 76 * Math.floor(i / 6), y: 40 + 100 * (i % 6), w: 74, h: 86 });
   const hit = (a, w, h) => icons.some((i) => a.x < i.x + i.w && a.x + w > i.x && a.y < i.y + i.h && a.y + h > i.y), a = { type: 'calendrier', size: 's', x: 21, y: 392 }, o = { type: 'systeme', size: 's', x: 193, y: 392 }, p = clearSpot(a, [a, o], icons, area);

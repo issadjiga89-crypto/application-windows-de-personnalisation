@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const REPO = 'issadjiga89-crypto/application-windows-de-personnalisation';
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const FILES = `https://github.com/${REPO}/releases/download/`;
+const PAGES = `https://github.com/${REPO}/releases/`;
 const MAX = 400e6;
 
 const parts = (v) => { const m = /^v?(\d{1,5})\.(\d{1,5})\.(\d{1,5})$/.exec(String(v || '').trim()); return m && m.slice(1).map(Number); };
@@ -29,8 +30,8 @@ function parse(r, files = FILES) {
 const hashFile = (f) => new Promise((ok, no) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('error', no).on('data', (d) => h.update(d)).on('end', () => ok(h.digest('hex'))); });
 
 class Updater {
-  constructor({ dir, version, fetch, change = () => {}, log = () => {}, api = API, files = FILES, stall = 60000 }) {
-    Object.assign(this, { dir, version, fetch, change, log, api, files, stall }); this.rel = null; this.busy = null; this.s = { phase: 'idle', at: 0 };
+  constructor({ dir, version, fetch, change = () => {}, log = () => {}, api = API, files = FILES, pages = PAGES, stall = 60000 }) {
+    Object.assign(this, { dir, version, fetch, change, log, api, files, pages, stall }); this.rel = null; this.busy = null; this.s = { phase: 'idle', at: 0 };
     this.memo = path.join(dir, 'maj.json');
   }
   set(p) { this.s = { ...this.s, ...p }; this.change(this.s); }
@@ -56,13 +57,27 @@ class Updater {
     return this.once(async () => {
       if (this.s.phase === 'ready') return this.s; this.set({ phase: 'checking', err: null });
       try {
-        const q = await this.request(this.api, { accept: 'application/vnd.github+json' }); let j;
-        try { if (q.r.status === 404) j = null; else if (!q.r.ok) throw new Error('GitHub répond ' + q.r.status); else j = await q.r.json(); } finally { q.end(); }
-        const rel = parse(j, this.files); this.rel = rel && newer(rel.version, this.version) ? rel : null;
+        let rel; try {
+          const q = await this.request(this.api, { accept: 'application/vnd.github+json' }); let j;
+          try { if (q.r.status === 404) j = null; else if (!q.r.ok) throw Object.assign(new Error('GitHub répond ' + q.r.status), { full: q.r.status === 403 || q.r.status === 429 }); else j = await q.r.json(); } finally { q.end(); }
+          rel = parse(j, this.files);
+        } catch (e) { this.log('vérification : ' + e.message + ', essai par la page web'); try { rel = await this.web(); } catch (x) { throw Object.assign(x, { full: e.full }); } } this.rel = rel && newer(rel.version, this.version) ? rel : null;
         this.set(this.rel ? { phase: 'available', at: Date.now(), version: rel.version, size: rel.size, news: rel.news } : { phase: 'none', at: Date.now(), version: null });
-      } catch (e) { this.log('vérification : ' + e.message); this.set({ phase: 'error', err: 'check', at: Date.now() }); }
+      } catch (e) { this.log('vérification impossible : ' + e.message); this.set({ phase: 'error', err: 'check', why: e.full ? 'limite' : 'reseau', code: (/ERR_[A-Z_]+/.exec(e.message) || [''])[0], at: Date.now() }); }
       return this.s;
     });
+  }
+  /**
+   * Second chemin, par les pages publiques de GitHub. Sur un Wi-Fi partagé, toute la zone se partage 60 demandes par heure
+   * au service principal ; les pages n'ont pas cette limite. L'empreinte de l'installeur y figure aussi, et reste exigée.
+   */
+  async web() {
+    const page = async (u) => { const q = await this.request(u, {}); try { if (!q.r.ok) throw new Error('page GitHub ' + q.r.status); return { url: q.r.url, text: await q.r.text() }; } finally { q.end(); } };
+    const a = await page(this.pages + 'latest'), tag = /<meta property="og:url" content="[^"]*\/releases\/tag\/([^"/?#]+)"/.exec(a.text) || /\/releases\/tag\/([^/?#]+)$/.exec(a.url || ''), v = parts((tag || [])[1]); // Electron ne donne pas toujours l'adresse finale : la page la porte aussi
+     if (!v) throw new Error('version introuvable sur la page'); const version = v.join('.'); if (!newer(version, this.version)) return null;
+    const name = `Nacre-Installation-${version}.exe`, t = (await page(this.pages + 'expanded_assets/v' + version)).text, i = t.indexOf(name), n = t.slice(i).search(/Source code|\/archive\//), sha = i >= 0 && /sha256:([0-9a-f]{64})/.exec(t.slice(i, n > 0 ? i + n : undefined)); if (!sha) throw new Error('installeur introuvable sur la page');
+    const url = this.files + 'v' + version + '/' + name, q = await this.request(url, { range: 'bytes=0-0' }); let size; try { size = +(/\/(\d+)$/.exec(q.r.headers.get('content-range') || '') || [])[1]; } finally { q.stop(); }
+    if (!(size > 0 && size < MAX)) throw new Error('taille inconnue'); return { version, name, size, sha: sha[1], url, news: [] };
   }
   /** Télécharge l'installeur, reprend là où une coupure l'a arrêté, puis contrôle son empreinte. */
   download() {

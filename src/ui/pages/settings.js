@@ -109,7 +109,7 @@ function updRow() {
     available: [`Nacre ${v} est disponible`, u.failed ? 'La dernière installation n’a pas abouti.' : u.metered ? `Connexion limitée : le téléchargement (${mo(u.size)} Mo) attend ton accord.` : `${mo(u.size)} Mo à télécharger.`, b('get', 'Télécharger', 1)],
     downloading: [`Téléchargement de Nacre ${v}`, `${mo(u.got)} Mo sur ${mo(u.size)}`, `<progress max="${u.size}" value="${u.got || 0}" aria-label="Avancement"></progress>`],
     ready: [`Nacre ${v} est prête`, 'Nacre se ferme, s’installe et se rouvre toute seule. Tes réglages sont gardés.', b('install', 'Installer maintenant', 1)],
-    error: [u.err === 'download' ? 'Le téléchargement s’est arrêté' : 'Vérification impossible', u.err === 'download' ? 'Il reprendra là où il en était.' : 'Vérifie ta connexion à Internet.', b(u.err === 'download' ? 'get' : 'check', 'Réessayer', 1)]
+    error: [u.err === 'download' ? 'Le téléchargement s’est arrêté' : 'Vérification impossible', u.err === 'download' ? 'Il reprendra là où il en était.' : u.why === 'limite' ? 'GitHub reçoit trop de demandes depuis ce Wi-Fi partagé. Réessaie dans une heure, ou ouvre la page.' : 'GitHub ne répond pas sur cette connexion. Essaie un autre réseau, ou ouvre la page.' + (u.code ? ` (${esc(u.code)})` : ''), (u.err === 'download' ? '' : b('page', 'Ouvrir la page')) + b(u.err === 'download' ? 'get' : 'check', 'Réessayer', 1)]
   }[p] || ['Version installée', `Nacre ${boot.version}`, b('check', 'Vérifier')];
   return row(t, s, c) + ((u.news || []).length && ['available', 'downloading', 'ready'].includes(p) ? `<div class="row news"><div><b>Nouveautés</b><ul>${u.news.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div><button class="btn" data-upd="page">Voir la page</button></div>` : '');
 }
