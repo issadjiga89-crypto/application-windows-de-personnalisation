@@ -19,6 +19,19 @@ void main(){
 }`;
 
 export const SHADERS = {
+  onde: `
+/* Une plage soyeuse sous la courbe y : liseré clair sur la crête, lumière qui se dissout vers le bas. */
+vec2 crest(float x,float k,float t){ float s=2.62+.5*sin(t*.05+k*.7); float y,d;
+  if(k<.5){ y=.60+.235*sin(x*2.05+2.35+s)+.045*sin(x*4.1-s*1.6+.8); d=.235*2.05*cos(x*2.05+2.35+s)+.045*4.1*cos(x*4.1-s*1.6+.8); }
+  else if(k<1.5){ y=.43+.265*sin(x*1.9+1.62+s*.8)+.05*sin(x*3.7+s*1.3+2.2); d=.265*1.9*cos(x*1.9+1.62+s*.8)+.05*3.7*cos(x*3.7+s*1.3+2.2); }
+  else { y=.17+.20*sin(x*2.3+.55-s*.9)+.035*sin(x*4.4+s*1.5); d=.2*2.3*cos(x*2.3+.55-s*.9)+.035*4.4*cos(x*4.4+s*1.5); }
+  return vec2(y,d); }
+vec3 scene(vec2 p,vec2 a,float t){ vec2 q=p*a; float w=1.6/uScreen.y; vec3 c=P[0]*(.55+.45*p.y)+P[1]*.16*exp(-length((p-vec2(.08,.95))*a)*1.7);
+  for(int i=0;i<3;i++){ float k=float(i); vec2 h=crest(q.x,k,t); float n=inversesqrt(1.+h.y*h.y), d=(h.x-q.y)*n; float m=smoothstep(-w,w,d); float sh=exp(-max(-d,0.)*(9.-k))*.55; c*=1.-sh*step(d,0.); if(m<=0.) continue;
+    float g=.5+.5*sin(q.x*(1.5+.35*k)+1.1+k*2.1+t*.05), lift=smoothstep(-.9,1.,h.y*-.9+.35*g);
+    vec3 top=mix(P[2],P[3],smoothstep(.15,.85,g)); top=mix(top,P[4],pow(g,3.)*.62*lift+.12*lift); float depth=exp(-d*(3.1+1.3*k-1.1*g)); vec3 s=mix(P[0]*.8+P[1]*.2,mix(P[1],top,.25+.75*depth),smoothstep(.0,.9,depth)); s*=.34+.78*mix(lift,1.,.35);
+    float e=exp(-max(d,0.)*(240.-60.*k)); s+=mix(P[3],P[4],.5)*e*(.24+.5*g*lift); s+=P[4]*exp(-max(d,0.)*26.)*.1*lift*g; s+=P[2]*.05*sin(d*15.+q.x*3.+t*.06)*depth; c=mix(c,s,m); }
+  return c; }`,
   soie: `
 float fold(float x,float i,float t){ return sin(x*1.55+i*1.9+t*.11)*.17+sin(x*2.9-i*2.7-t*.075)*.062+sin(x*.7+i*.8+t*.05)*.12; }
 vec3 scene(vec2 p,vec2 a,float t){

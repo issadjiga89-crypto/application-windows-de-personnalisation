@@ -614,9 +614,18 @@ let widgets = [], widN = 0, widT; const widFile = () => path.join(app.getPath('u
 let feeds;
 function loadWidgets() {
   try { const l = JSON.parse(fs.readFileSync(widFile(), 'utf8')); if (Array.isArray(l)) { widgets = l.filter((x) => x && typeof x.type === 'string' && Number.isFinite(x.x) && Number.isFinite(x.y)); return; } } catch (e) { if (e.code !== 'ENOENT') { log('widgets', e.message); try { fs.copyFileSync(widFile(), widFile() + '.abime'); } catch { /* rien */ } return; } }
-  for (const [type, size] of [['heure', 'm'], ['calendrier', 's'], ['systeme', 's']]) addWidget(type, size, true);
+  startWidgets(true);
 }
 function saveWidgets(quiet) { clearTimeout(widT); widT = setTimeout(() => { const t = widFile() + '.tmp'; try { fs.writeFileSync(t, JSON.stringify(widgets, null, 1)); fs.renameSync(t, widFile()); } catch (e) { log('widgets', e.message); } }, 300); if (!quiet) { send(W.widgets, 'widgets', widgets); send(W.settings, 'widgets', widgets); } }
+/** Écran de départ : l'heure en grand à gauche, les dossiers à droite. Un widget déjà posé n'est ni déplacé ni recouvert. */
+function startWidgets(quiet) {
+  const b = disp().bounds, y = Math.max(50, Math.round(b.height * 0.44 - 165));
+  for (const [type, x] of [['accueil', Math.round(b.width * 0.085)], ['dossiers', b.width - 330 - Math.round(b.width * 0.06)]]) {
+    if (widgets.some((w) => w.type === type)) continue; const free = !widgets.some((w) => { const l = w.size === 's' ? 158 : 330, h = w.size === 'l' ? 330 : 158; return w.x < x + 330 && w.x + l > x && w.y < y + 330 && w.y + h > y; });
+    const it = addWidget(type, 'l', true); if (free) Object.assign(it, { x, y });
+  }
+  saveWidgets(quiet);
+}
 function addWidget(type, size, quiet) {
   const b = disp().bounds, dockB = c().dock.on && c().dock.position === 'bottom' ? dockThick() + dockGap() : 0;
   const it = { id: 'w' + Date.now().toString(36) + widN++, type: String(type), size: ['s', 'm', 'l'].includes(size) ? size : 's', data: {}, ...freeSpot(widgets, size, { w: b.width, h: b.height, top: c().bar.on ? barH() : 0, bottom: dockB }) }; widgets.push(it); saveWidgets(quiet); return it;
@@ -967,6 +976,7 @@ const api = {
   'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y', 'size']) if (k in p) it[k] = p[k]; if (p.data) it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
   'widget-del': (id) => { widgets = widgets.filter((x) => x.id !== id); saveWidgets(); if (!widgets.length) apply(); },
   'widget-photo': async (id) => { const f = await api['pick-file']('photo'); if (f) api['widget-set']({ id, patch: { data: { url: pathToFileURL(f).href } } }); return !!f; },
+  depart: () => { startWidgets(); setConfig({ wallpaper: { on: true, kind: 'shader', id: 'onde', palette: null }, widgets: { on: true } }); },
   'goto-pro': () => openSettings('pro'),
   'widget-edit': (id) => { send(W.widgets, 'widget-edit', id); },
   tray: async () => ({ list: await readTray(), pins: c().tray.pins, old: Number((process.getSystemVersion() || '').split('.')[2]) >= 22000 }),

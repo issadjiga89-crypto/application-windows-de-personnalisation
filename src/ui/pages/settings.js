@@ -12,6 +12,7 @@ const toast = (t) => { document.querySelectorAll('.toast').forEach((x) => x.remo
 
 const NAV = [['accueil', 'home', 'Accueil'], ['fonds', 'image', 'Fonds d’écran'], ['veille', 'moon', 'Écran de veille'], ['dock', 'dock', 'Dock'], ['barre', 'bar', 'Barre de menus'], ['demarrer', 'start', 'Menu démarrer'], ['capsule', 'capsule', 'Capsule'], ['widgets', 'widgets', 'Widgets'], ['verre', 'glass', 'Verre et couleurs'], ['applis', 'apps', 'Applications'], ['fenetres', 'windows', 'Fenêtres'], ['recherche', 'search', 'Recherche'], ['controle', 'control', 'Centre de contrôle'], ['raccourcis', 'keyboard', 'Raccourcis clavier'], ['general', 'gear', 'Général']];
 const AMB = [
+  { n: 'Onde', d: 'Vagues bleu nuit, verre bleuté', w: ['onde', null], g: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, accent: '#2f8dff' }, i: 'glass' },
   { n: 'Lagon', d: 'Verre bleuté, bord fin et doux', w: ['soie', null], g: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, accent: '#2f8dff' }, i: 'glass' },
   { n: 'Crépuscule', d: 'Soie violette, verre fumé', w: ['soie', ['#2a0f7a', '#c01c9a', '#ff4a6e', '#ff9a4d', '#ffd27a']], g: { tone: 'dark', tint: 0.3, blur: 0.25, refraction: 0.6, aberration: 0.35, rim: 0.6, radius: 22, accent: '#ff5d8f' }, i: 'color' },
   { n: 'Porcelaine', d: 'Nacre claire, verre laiteux', w: ['nacre', null], g: { tone: 'light', tint: 0.42, blur: 0.55, refraction: 0.5, aberration: 0.2, rim: 0.7, radius: 26, accent: '#d9578e' }, i: 'color' },
@@ -87,6 +88,7 @@ on('update', updDraw); api('update').then(updDraw);
 const PAGES = {
   accueil: () => head('Ton bureau', cfg().enabled ? 'Nacre est active. Chaque réglage s’applique tout de suite, et tout redevient comme avant quand tu la désactives.' : 'Nacre est désactivée : tu vois ici ce qu’elle donnera. Active-la avec l’interrupteur en bas à gauche.') + mini() +
     h2('Ambiances') + `<div class="gal">${AMB.map((a, i) => `<button class="wp" data-amb="${i}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}'></canvas></span><b>${a.n}</b><small>${a.d}</small></button>`).join('')}</div>` +
+    h2('Écran de départ') + rows(row('Grande heure, recherche et dossiers', 'Ajoute le fond Onde et deux widgets sans cadre. Tes autres widgets restent en place.', '<button class="btn" data-depart>Appliquer</button>')) +
     h2('Raccourcis à connaître') + rows(...['spotlight', 'control', 'launchpad', 'wallpaper-next'].map((a) => cfg().shortcuts.find((s) => s.action === a && s.keys)).filter(Boolean).map((s) => row(act(s.action).label, '', `<span class="rec" style="background:none">${keys(s.keys)}</span>`))),
   fonds: () => { const w = cfg().wallpaper, cur = boot.walls.find((x) => x.id === w.id) || boot.walls[0], ps = JSON.stringify(w.palette || cur.palettes[0][1]), pal = w.palette || cur.palettes[0][1]; return head('Fonds d’écran', 'Des fonds animés dessinés en direct, des photos, et tes propres images rangées par catégorie.') +
     `<div class="cats" role="group" aria-label="Catégorie">${cats().map((c) => `<button data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('')}</div><div class="gal">${wallCards(w)}</div>` +
@@ -187,6 +189,7 @@ root.addEventListener('click', async (e) => {
   if (PRO && ((d.wadd && byType(d.wadd).pro) || (d.wall && boot.walls.find((x) => x.id === d.wall)?.pro)) && !boot.pro.ok) { page = 'pro'; render(); return PRO.need(); }
   if (d.wadd) { await api('widget-add', { type: d.wadd, size: d.z }); return toast(`${byType(d.wadd).name} ajouté sur ton bureau`); }
   if (d.wdel) return api('widget-del', d.wdel);
+  if ('depart' in d) { await api('depart'); return toast('Écran de départ appliqué'); }
   if ('stp' in d) { await api('set', { start: { pins: null } }); return toast('Choix automatique rétabli'); }
   if (d.app) { const v = t.getAttribute('aria-checked') !== 'true', a = all.find((x) => x.id === d.app); t.setAttribute('aria-checked', v); a.hidden = !v; return api('app-hide', { id: d.app, on: !v }); }
   if (d.go) { page = d.go; if (page === 'applis') loadAll(); if (page === 'widgets') loadMine(); if (page === 'raccourcis' && !apps.length) apps = (await api('apps')) || []; return render(); }

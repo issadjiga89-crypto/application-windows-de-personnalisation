@@ -16,14 +16,14 @@ Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, 
 
 ![Les quatre docks](docs/images/docks.jpg)
 
-**42 fonds d'écran, animés ou photos**
+**43 fonds d'écran, animés ou photos**
 
 ![Neuf des fonds d'écran](docs/images/fonds.jpg)
 
 *Interface réelle de Nacre, avec des applications et des données d'exemple.*
 
 ## Utiliser
-Lance `Nacre-Installation-1.7.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+Lance `Nacre-Installation-1.7.1.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
 | Par défaut | Action |
 |---|---|
@@ -43,8 +43,8 @@ Lance `Nacre-Installation-1.7.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + M
 - **Icônes cachées de Windows, Win + X et menu de la barre des tâches** : `native/NacreHost/Tray.cs` et `src/main/tray.js` (icônes : Windows 10).
 - **Menu démarrer, capsule, notifications** : touche Windows, pastille noire en haut de l'écran, cloche dans la barre.
 - **Emplacements de fenêtres** : glisser une fenêtre tout en haut de l'écran, ou Ctrl + Alt + F.
-- **Widgets** : 16 modèles (`src/ui/lib/widgets.js`). Météo par Open-Meteo, monnaies par ExchangeRate-API, crypto par CoinGecko ; seule la ville saisie est transmise.
-- **Fonds** : 19 fonds animés (`src/ui/lib/shaders.js`), 23 photos libres et tes propres images, rangés par catégorie.
+- **Widgets** : 18 modèles (`src/ui/lib/widgets.js`). Météo par Open-Meteo, monnaies par ExchangeRate-API, crypto par CoinGecko ; seule la ville saisie est transmise.
+- **Fonds** : 20 fonds animés (`src/ui/lib/shaders.js`), 23 photos libres et tes propres images, rangés par catégorie.
 - **Mises à jour** : Nacre lit la dernière version publiée sur GitHub, télécharge l'installeur, contrôle son empreinte SHA-256 et s'installe en silence (`src/main/updater.js`, Réglages > Général).
 - **Écran de veille** : automatique ou Ctrl + Alt + V, avec verrouillage de Windows en option.
 - **Icônes** : chaque application reçoit une tuile de même forme (`src/main/iconart.js`).

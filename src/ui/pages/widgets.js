@@ -9,7 +9,7 @@ function get(kind, arg) { const k = kind + ':' + (arg || ''), f = feeds.get(k), 
 const F = () => ({ now: new Date(), media, timer, bat, get, pro });
 function sync() {
   const st = store.scene.config.widgets.style, keep = new Set(items.map((i) => i.id)); for (const [k, e] of els) if (!keep.has(k)) { e.remove(); els.delete(k); }
-  for (const it of items) { let e = els.get(it.id); if (!e) { e = document.createElement('div'); e.dataset.id = it.id; els.set(it.id, e); wl.append(e); } if (e !== (drag && drag.e)) { const [w, h] = SIZES[it.size] || SIZES.s; e.style.left = Math.max(0, Math.min(innerWidth - w, it.x)) + 'px'; e.style.top = Math.max(0, Math.min(innerHeight - h, it.y)) + 'px'; } e.className = `wd ${it.size} ${st === 'glass' ? '' : st}`; if (st === 'glass') e.dataset.glass = 'soft'; else delete e.dataset.glass; }
+  for (const it of items) { let e = els.get(it.id); if (!e) { e = document.createElement('div'); e.dataset.id = it.id; els.set(it.id, e); wl.append(e); } if (e !== (drag && drag.e)) { const [w, h] = SIZES[it.size] || SIZES.s; e.style.left = Math.max(0, Math.min(innerWidth - w, it.x)) + 'px'; e.style.top = Math.max(0, Math.min(innerHeight - h, it.y)) + 'px'; } const nu = byType(it.type)?.bare; e.className = `wd ${it.size} ${nu ? 'nu' : st === 'glass' ? '' : st}`; if (st === 'glass' && !nu) e.dataset.glass = 'soft'; else delete e.dataset.glass; }
   paint(); G.settle();
 }
 function paint() { if (store.scene.covered || store.scene.hidden) return; const f = F(); for (const it of items) { const e = els.get(it.id); if (!e || e.contains(document.activeElement)) continue; const h = draw(it, f, edit === it.id); if (e.h === h) continue; const l = e.querySelector('.w-list'), y = l && l.scrollTop; e.h = h; e.innerHTML = h; if (y) { const n = e.querySelector('.w-list'); if (n) n.scrollTop = y; } } }
@@ -37,6 +37,7 @@ addEventListener('mouseup', (e) => { const d = drag; drag = null; if (!d) return
 wl.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-do]'), it = of(e.target); if (!b || !it) return; const d = b.dataset, n = new Date().toLocaleDateString('fr-CA');
   if (d.do === 'pro-page') return api('goto-pro'); if (d.do === 'pro' && byType(it.type).click) { await byType(it.type).click(it, d, { api, save: (x) => save(it, x), timer: async (o) => { timer = await api('timer', o); paint(); } }); return; }
+  if (d.do === 'act') return api('act', { id: d.id }); if (d.do === 'dossier') return api('folder', d.id);
   if (d.do === 'timer') { timer = await api('timer', { op: d.op, min: +d.min }); paint(); } if (d.do === 'media') { const m = await api('media', d.c); if (m) media = m; paint(); }
   if (d.do === 'eau') save(it, { jour: n, n: Math.min(30, (it.data.jour === n ? it.data.n || 0 : 0) + 1) }); if (d.do === 'photo') api('widget-photo', it.id);
   if (d.do === 'tache') { const l = [...(it.data.l || [])]; l[+d.i] = { ...l[+d.i], ok: !l[+d.i].ok }; save(it, { l }); }
@@ -49,4 +50,7 @@ wl.addEventListener('contextmenu', (e) => {
   api('menu', { x: e.clientX, y: e.clientY, items: [...(c.sizes.length > 1 ? [...c.sizes.map((s) => ({ t: SIZES[s][2], check: it.size === s, call: S({ size: s }) })), 0] : []), ...(c.setup ? [{ t: 'Configurer…', call: ['widget-edit', it.id] }] : []), ...(c.menu || []).map(([t, call]) => ({ t, call: [call, it.id] })), ...(it.type === 'photo' ? [{ t: 'Changer l’image…', call: ['widget-photo', it.id] }] : []), ...(it.type === 'eau' ? [{ t: 'Remettre à zéro', call: S({ data: { n: 0 } }) }] : []), ...(done ? [{ t: 'Effacer les tâches faites', call: S({ data: { l: it.data.l.filter((x) => !x.ok) } }) }] : []), { t: 'Ajouter des widgets…', act: ['widgets'] }, 0, { t: 'Retirer du bureau', call: ['widget-del', it.id] }] });
 });
 on('widgets', (l) => { items = l; sync(); }); on('widget-edit', (id) => { edit = id; paint(); }); on('media', (m) => { media = m; paint(); }); on('timer', (t) => { timer = t; paint(); }); battery((b) => { bat = b; paint(); });
+// Sans cadre, le texte prend la couleur la plus lisible sur le fond
+const teinte = () => { if (G && !store.scene.hidden && items.some((i) => byType(i.type)?.bare)) document.body.classList.toggle('clair', G.luma() > 0.6); };
+on('config', () => setTimeout(teinte, 900)); setTimeout(teinte, 700); setInterval(teinte, 20000);
 ready = true; setInterval(paint, 1000); sync();

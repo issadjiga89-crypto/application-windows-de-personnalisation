@@ -8,7 +8,7 @@ const DEFAULTS = {
   welcomed: false,
   tour: 0,
   wallpaper: {
-    on: true, kind: 'shader', id: 'soie', palette: null, file: '',
+    on: true, kind: 'shader', id: 'onde', palette: null, file: '',
     fps: 30, quality: 1, speed: 1, pauseBattery: true, rotate: 0, rotateCat: ''
   },
   dock: {
