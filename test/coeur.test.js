@@ -29,8 +29,9 @@ test('applications : outils sensibles et accessoires masqués, le reste visible'
 });
 test('mise à jour depuis la 1.0 : choix gardés, anciens défauts corrigés', () => {
   const o = merge(DEFAULTS, upgrade({ enabled: true, wallpaper: { id: 'horizon', quality: 0.75 }, dock: { icons: 'glass', autohide: false, size: 61, gap: 8 }, bar: { height: 30 } }));
-  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 5, 'blue', 'classic']);
+  assert.deepEqual([o.enabled, o.wallpaper.id, o.wallpaper.quality, o.dock.icons, o.dock.hide, o.dock.size, o.bar.hide, o.v, o.glass.tone, o.dock.layout], [true, 'horizon', 1, 'glass', 'smart', 61, 'smart', 6, 'blue', 'classic']);
   assert.equal(merge(DEFAULTS, upgrade({ dock: { autohide: true } })).dock.hide, 'always'); assert.equal(upgrade({ v: 5, dock: { icons: 'color' } }).dock.icons, 'color');
+  assert.deepEqual([[0.34, 0.42], [0.5, 0.42]].map(([tint, blur]) => { const g = upgrade({ v: 5, glass: { tint, blur } }).glass; return [g.tint, g.blur]; }), [[0.14, 0.16], [0.5, 0.42]], 'verre plus transparent, réglage personnel respecté');
 });
 test('icônes : chaque dessin devient une tuile pleine', () => {
   const S = 128, paint = (f) => { const m = blank(S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = f(x, y); if (c) m.d.set([...c, 255], at(m, x, y)); } return m; }, near = (x, y, r) => Math.hypot(x - 64, y - 64) < r, px = (m, x, y) => [...m.d.slice(at(m, x, y), at(m, x, y) + 4)];

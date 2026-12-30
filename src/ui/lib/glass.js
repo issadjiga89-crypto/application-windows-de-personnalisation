@@ -6,7 +6,7 @@ void main(){ px=uBox.xy+(aP*.5+.5)*uBox.zw; vec2 n=px/uWin*2.-1.; gl_Position=ve
 // Lentille en verre : bord biseauté qui dévie la lumière, dispersion des couleurs, dépoli et liseré.
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uBg; uniform vec2 uWin; uniform vec4 uRect; uniform float uRad,uBlur,uRef,uAb,uRim,uTint,uAlpha,uShadow,uLod,uFlat,uClear; uniform vec3 uTone; uniform float uPad;
+uniform sampler2D uBg; uniform vec2 uWin; uniform vec4 uRect; uniform float uRad,uBlur,uRef,uAb,uRim,uTint,uAlpha,uShadow,uLod,uFlat,uClear; uniform vec3 uTone; uniform float uPad; uniform vec2 uLim;
 in vec2 px; out vec4 o;
 float sd(vec2 p){ vec2 h=uRect.zw*.5, q=abs(p-uRect.xy-h)-h+uRad; return length(max(q,0.))+min(max(q.x,q.y),0.)-uRad; }
 vec3 bg(vec2 p){ vec2 u=(p+uPad)/(uWin+2.*uPad); u.y=1.-u.y; if(uBlur<.02) return textureLod(uBg,u,0.).rgb;
@@ -20,7 +20,10 @@ void main(){
   float bz=min(min(uRect.z,uRect.w)*.5,mix(26.,34.,uClear)), h=clamp(1.+d/bz,0.,1.); float bend=(1.-sqrt(max(0.,1.-h*h)))*uRef*(1.-uFlat);
   vec2 off=-n*bend*bz*2.1; vec3 c;
   if(uAb>.01&&bend>.02) c=vec3(bg(px+off*(1.+uAb*.34)).r,bg(px+off).g,bg(px+off*(1.-uAb*.34)).b); else c=bg(px+off);
-  float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,1.12); float gy=clamp((px.y-uRect.y)/max(uRect.w,1.),0.,1.); c=mix(c,uTone*(uTone.r>.5||uClear>.5?mix(1.,.95,gy):mix(1.75,.7,gy)),uTint); c+=(1.-uFlat)*mix(.035,.05,uClear)*(1.-gy)*(1.-gy);
+  float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,1.12); float gy=clamp((px.y-uRect.y)/max(uRect.w,1.),0.,1.); c=mix(c,uTone*(uTone.r>.5||uClear>.5?mix(1.,.95,gy):mix(1.75,.7,gy)),uTint);
+  // Lisibilité : le verre ne se charge que là où le texte se perdrait, et reste transparent partout ailleurs
+  l=dot(c,vec3(.299,.587,.114)); c=mix(c,uTone*1.3,clamp((l-uLim.y)/max(l,.01),0.,1.)); c=mix(c,vec3(1.),clamp((uLim.x-l)/max(1.-l,.01),0.,1.));
+  c+=(1.-uFlat)*mix(.035,.05,uClear)*(1.-gy)*(1.-gy);
   vec2 L=normalize(vec2(-.5,-.86)); float li=dot(n,L); float line=smoothstep(-1.9,-.7,d)*aa;
   c+=uRim*(1.-uFlat)*(line*(.24+.34*pow(max(li,0.),1.4)+.14*pow(max(-li,0.),2.))+.05*pow(h,3.)*(.35+.65*max(li,0.)));
   o=vec4(c*aa,aa+sh*(1.-aa))*uAlpha;
@@ -156,9 +159,9 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
       gl.uniform4f(u.uBox, e.x - ex, e.y - ex, e.w + 2 * ex, e.h + 2 * ex); gl.uniform4f(u.uRect, e.x, e.y, e.w, e.h); gl.uniform1f(u.uRad, veil || bar ? 0 : e.rad);
       gl.uniform1f(u.uBlur, veil ? 0.95 : small ? Math.max(0.62, k.blur) : k.blur); gl.uniform1f(u.uRef, k.refraction * 1.25); gl.uniform1f(u.uRim, k.rim); gl.uniform1f(u.uFlat, veil || bar ? 1 : 0);
       gl.uniform1f(u.uTint, veil ? 0.38 : small ? Math.min(0.92, tint + 0.24) : tint); gl.uniform1f(u.uAlpha, e.a); gl.uniform1f(u.uShadow, veil || bar ? 0 : k.shadow);
-      if (pan) gl.uniform1f(u.uTint, 0.84); gl.uniform1f(u.uClear, clear ? 1 : 0);
+      gl.uniform2f(u.uLim, light ? 0.6 : 0, light || veil ? 2 : small ? 0.42 : 0.54); if (pan) gl.uniform1f(u.uTint, 0.84); gl.uniform1f(u.uClear, clear ? 1 : 0);
       // Verre clair : presque pas de teinte ni de flou, tout se joue sur les bords. Le voile suit la couleur du texte.
-      if (clear) { const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.26 : 0.07) + k.blur * 0.12); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, s.tone ? 0.26 : e.ink ? 0.2 + photo * 0.2 : 0.13 + photo * 0.1); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17]))); }
+      if (clear) { gl.uniform2f(u.uLim, e.ink ? 0.6 : 0, e.ink ? 2 : 0.5); const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.06 : 0.02) + k.blur * 0.3); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, Math.min(0.6, (s.tone ? 0.17 : e.ink ? 0.09 + photo * 0.13 : 0.05 + photo * 0.09) * (0.4 + k.tint * 4.3))); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17]))); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (clear) { gl.uniform1f(u.uAb, k.aberration); gl.uniform3f(u.uTone, ...tone); }
     }

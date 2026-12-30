@@ -2,7 +2,7 @@
 const { read, write } = require('./coffre');
 
 const DEFAULTS = {
-  v: 5,
+  v: 6,
   enabled: false,
   welcomed: false,
   tour: 0,
@@ -15,7 +15,7 @@ const DEFAULTS = {
     icons: 'glass', hide: 'smart', labels: true, showApps: true, showRunning: true, showTrash: true, showFolders: true, preview: true, pins: null
   },
   bar: { on: true, link: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true },
-  glass: { tone: 'blue', tint: 0.34, blur: 0.42, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff', live: true },
+  glass: { tone: 'blue', tint: 0.14, blur: 0.16, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff', live: true },
   start: { style: 'panel', pins: null, recents: true },
   capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true, notes: true },
   widgets: { on: true, style: 'glass', avoid: true },
@@ -80,7 +80,8 @@ function merge(def, v, at = '') {
 }
 /** Réglages d'une version précédente : on garde les choix faits, on corrige ce qui a changé de sens. */
 function upgrade(raw) {
-  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 5) return raw;
+  if (!isObj(raw) || !Object.keys(raw).length || raw.v >= 6) return raw;
+  if (raw.v === 5) return toV6(clone(raw));
   if (raw.v === 4) return toV5(clone(raw));
   if (raw.v === 3) return toV4(clone(raw));
   const o = raw.v >= 2 ? clone(raw) : toV2(raw), g = isObj(o.glass) ? o.glass : null;
@@ -100,7 +101,12 @@ function toV4(o) {
 /** 1.4 : raccourci de l'écran de veille, s'il est libre. */
 function toV5(o) {
   const s = DEFAULTS.shortcuts.at(-1); if (Array.isArray(o.shortcuts) && !o.shortcuts.some((x) => x && (x.keys === s.keys || x.action === s.action || x.id === s.id))) o.shortcuts.push(clone(s));
-  o.v = 5; return o;
+  return toV6(o);
+}
+/** 1.10.2 : verre plus transparent, pour ceux qui n'avaient pas réglé le leur. */
+function toV6(o) {
+  if (isObj(o.glass) && o.glass.tint === 0.34 && o.glass.blur === 0.42) { o.glass.tint = DEFAULTS.glass.tint; o.glass.blur = DEFAULTS.glass.blur; }
+  o.v = 6; return o;
 }
 function toV2(raw) {
   const o = clone(raw), d = isObj(o.dock) ? o.dock : null, b = isObj(o.bar) ? o.bar : null, w = isObj(o.wallpaper) ? o.wallpaper : null;
