@@ -25,3 +25,4 @@ window.nacre.on('fx-go', () => {
   const f = (n) => { const k = Math.min(1, (n - t0) / T); draw(dir > 0 ? k : 1 - k); if (k < 1) return requestAnimationFrame(f); if (dir > 0) x.clearRect(0, 0, innerWidth, innerHeight); window.nacre.call('fx', 'done'); }; requestAnimationFrame(f);
 });
 window.nacreFx = { set: (j, i) => { job = j; img = i; }, draw };
+window.nacre.call('pret');

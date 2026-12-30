@@ -83,3 +83,4 @@ wl.addEventListener('keydown', (e) => { const i = e.target; if (!i.dataset || !(
 wl.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-hit]'); if (b && !e.button) { e.preventDefault(); e.stopImmediatePropagation(); lance(b.closest('.wd').querySelector('[data-find]'), +b.dataset.hit); } }, true);
 document.addEventListener('focusout', (e) => { if (e.target.dataset && 'find' in e.target.dataset) setTimeout(() => { if (document.activeElement !== e.target) { e.target.value = ''; shut(); } }, 60); });
 ready = true; setInterval(paint, 1000); sync();
+api('pret');

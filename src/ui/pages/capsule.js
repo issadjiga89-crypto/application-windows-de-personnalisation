@@ -33,3 +33,4 @@ on('hold', (v) => { held = v; if (v) { hover(false); open = false; draw(); } });
 addEventListener('mousemove', (e) => hover(!held && inside(e.clientX, e.clientY))); document.addEventListener('mouseleave', () => hover(false));
 cap.addEventListener('mousedown', async (e) => { const b = e.target.closest('button'); clearTimeout(enterT); if (!b && ev && ev.bell) { const n = ev.note; ev = null; draw(); return n && (n.aumid || n.go) ? api('note-open', n) : api('act', { id: 'notifications' }); } if (!b) { open = true; ev = null; if (!over) leaveT = setTimeout(() => { open = over; draw(); }, 4000); return draw(); } const d = b.dataset; if (d.m) { const m = await api('media', d.m); if (m) { media = m; posAt = Date.now(); } } else if (d.t) timer = await api('timer', { op: d.t, min: d.min ? +d.min : 1 }); else if (d.a) { open = false; api('act', { id: d.a }); } draw(); });
 setInterval(draw, 500); draw();
+api('pret');

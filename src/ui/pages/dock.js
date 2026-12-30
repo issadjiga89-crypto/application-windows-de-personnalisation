@@ -136,3 +136,4 @@ on('shown', async ({ v, shot }) => {
   document.body.classList.toggle('away', !v); G.settle(); setTimeout(() => { if (!shown) { G.setShot(null); G.repos = true; } report(); }, 480);
 });
 kick();
+api('pret');

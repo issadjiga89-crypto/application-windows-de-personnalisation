@@ -100,3 +100,4 @@ on('status', (s) => { state.status = s; VIEWS.redraw && VIEWS.redraw(); }); on('
 addEventListener('keydown', (e) => { if (e.key === 'Escape') api('close'); });
 stage.addEventListener('mousedown', (e) => { if (!e.target.closest('[data-glass]:not(#veil), #lps, .app, #cc')) api('close'); });
 G.dirty = true;
+api('pret');

@@ -20,3 +20,4 @@ let html = ''; function draw() {
 setInterval(draw, 1000); draw(); battery((x) => { bat = x; draw(); }); on('media', (m) => { media = m; draw(); }); on('status', (s) => { notes = s.notes || 0; draw(); }); if (k.city) { const f = () => api('feed', { kind: 'weather', arg: k.city }).then((v) => { meteo = v; draw(); setTimeout(f, !v || v.err ? 65000 : 900000); }); f(); }
 on('bye', () => document.body.classList.add('bye')); let p0 = null; const t0 = Date.now(), stop = () => { if (Date.now() - t0 > 900) api('veille-stop'); };
 addEventListener('mousemove', (e) => { if (!p0 || Date.now() - t0 < 900) { p0 = { x: e.screenX, y: e.screenY }; return; } if (Math.hypot(e.screenX - p0.x, e.screenY - p0.y) > 14) stop(); }); for (const ev of ['mousedown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, stop);
+api('pret');

@@ -106,6 +106,7 @@ function make(name, page, o = {}) {
   w.loadFile(path.join(__dirname, '../ui/pages', page), { query: { w: name } });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.pret = false; w.garde = new Map(); w.webContents.on('did-start-loading', () => { w.pret = false; });
   // Une page qui plante est rechargée ; si elle insiste, on espace les essais au lieu de s'acharner
   w.webContents.on('render-process-gone', (_e, d) => {
     log('page', name, d.reason); if (quitting || w.isDestroyed()) return; if (name === 'overlay') closeOverlay(false); if (name === 'settings') endRecording();
@@ -120,7 +121,8 @@ function make(name, page, o = {}) {
 }
 const alive = (w) => w && !w.isDestroyed();
 const hwnd = (w) => { const b = w.getNativeWindowHandle(); return b.length >= 8 ? Number(b.readBigUInt64LE()) : b.readUInt32LE(); };
-const send = (w, ch, d) => { if (alive(w) && !w.webContents.isCrashed()) w.webContents.send(ch, d); };
+/** Une page qui se charge encore ne perd rien : le dernier message de chaque sorte l'attend. */
+const send = (w, ch, d) => { if (!alive(w) || w.webContents.isCrashed()) return; if (w.pret) return void w.webContents.send(ch, d); w.garde.delete(ch); w.garde.set(ch, d); };
 const all = () => [...Object.values(W), ...walls].filter(alive);
 const broadcast = (ch, d) => all().forEach((w) => send(w, ch, d));
 let ignT;
@@ -128,7 +130,9 @@ function ignoreOwn() {
   clearTimeout(ignT);
   ignT = setTimeout(() => { if (!quitting) native.try('ignore', { hwnds: all().filter((w) => w !== W.settings).map(hwnd) }); }, 60);
 }
-function destroy(name) { if (alive(W[name])) W[name].destroy(); delete W[name]; }
+/** Une fenêtre est cachée avant d'être détruite : sinon Windows peut faire attendre toute l'application. */
+const drop = (w) => { if (alive(w)) { w.hide(); w.destroy(); } };
+function destroy(name) { drop(W[name]); delete W[name]; }
 const top = (w) => w.setAlwaysOnTop(true, 'screen-saver');
 
 /** Une photo fournie avec Nacre s'écrit « photo:identifiant » ; sinon c'est un fichier du PC. */
@@ -178,6 +182,8 @@ function layout() {
 }
 
 function showInactive(w) { if (alive(w) && !w.isVisible()) w.showInactive(); }
+/** La barre et le dock ne se montrent jamais par-dessus un jeu ou une vidéo en plein écran. */
+const showBar = (w) => { if (!(fg && fg.fullscreen) && !(peek && w === W.dock)) showInactive(w); };
 
 let applying = null, redo = false;
 /** Une seule mise en place à la fois : activer puis désactiver très vite ne laisse rien derrière. */
@@ -191,18 +197,18 @@ async function setUp() {
   if (!cf.enabled) {
     closeApercu(true); overlay = null; drag = null; clearInterval(dragT);
     for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights', 'capsule', 'widgets', 'snap', 'apercu']) destroy(n);
-    walls.forEach((w) => alive(w) && w.destroy());
+    walls.forEach(drop);
     // La barre des tâches d'abord ; aucune étape n'attend la suivante si le moteur est lent
     await Promise.all([native.try('taskbar', { hide: false }), native.try('reserve', { top: 0, bottom: 0 }), native.try('iconsTop', { top: 0 }), native.try('winTap', { on: false }), native.try('deskMenu', { on: false })]);
     syncWalls(); send(W.settings, 'scene', scene(W.settings));
     return;
   }
-  if (barOn() && !alive(W.bar)) { W.bar = make('bar', 'bar.html', { focusable: false }); top(W.bar); W.bar.once('ready-to-show', () => { showInactive(W.bar); raise(); }); shown.bar = barSeen = true; }
+  if (barOn() && !alive(W.bar)) { W.bar = make('bar', 'bar.html', { focusable: false }); top(W.bar); W.bar.once('ready-to-show', () => { showBar(W.bar); raise(); }); shown.bar = barSeen = true; }
   if (!barOn()) destroy('bar');
   if (cf.dock.on && !alive(W.dock)) {
     W.dock = make('dock', 'dock.html', { focusable: false }); top(W.dock);
     W.dock.setIgnoreMouseEvents(true, { forward: true });
-    W.dock.once('ready-to-show', () => showInactive(W.dock)); shown.dock = true;
+    W.dock.once('ready-to-show', () => showBar(W.dock)); shown.dock = true;
   }
   if (!cf.dock.on) destroy('dock');
   if (!alive(W.overlay)) {
@@ -242,7 +248,7 @@ async function doWalls(force) {
   const on = !quitting && c().enabled && c().wallpaper.on, ds = screen.getAllDisplays(), stop = () => quitting || !c().enabled || !c().wallpaper.on;
   const key = ds.map((d) => [d.id, d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height, d.scaleFactor].join()).join(';');
   if (on && !force && walls.length && walls.key === key && walls.every(alive)) return;
-  walls.forEach((w) => alive(w) && w.destroy()); walls = [];
+  walls.forEach(drop); walls = [];
   if (!on) { if (painted) { painted = false; await native.try('refreshDesktop'); } return; }
   walls.key = key; painted = true;
   for (const d of ds) {
@@ -587,7 +593,7 @@ async function setShown(n, v) {
   let shot = null; const over = v && cover[n] && overlay !== 'launchpad';
   // Posé sur une fenêtre, le verre doit montrer cette fenêtre et non le fond d'écran
   if (over) { const p = toPx(w.nacreRect || w.getBounds()); shot = await native.try('capture', { x: p.x, y: p.y, w: p.width, h: p.height, div: 1 }, 220); if (token[n] !== k || !alive(w)) return; }
-  if (v) { showInactive(w); if (overlay) w.moveTop(); }
+  if (v) { showBar(w); if (overlay) w.moveTop(); }
   if (n === 'bar') w.setIgnoreMouseEvents(!v, { forward: true });
   backed[n] = !!shot; send(w, 'shown', { v, over, shot });
   if (n === 'bar') { barSeen = v; syncCapsule(); } raise(); if (v) follow(n);
@@ -785,7 +791,7 @@ async function uncover() {
 const SN = { w: 98, h: 58, gap: 12, pad: 13 }, snapSize = { width: SN.pad * 2 + LAYOUTS.length * SN.w + (LAYOUTS.length - 1) * SN.gap, height: SN.pad * 2 + SN.h };
 const snapBoxes = LAYOUTS.map((l, i) => l.map(([x, y, w, h]) => ({ x: SN.pad + i * (SN.w + SN.gap) + (x / 1000) * SN.w + 1.5, y: SN.pad + (y / 1000) * SN.h + 1.5, w: (w / 1000) * SN.w - 3, h: (h / 1000) * SN.h - 3 })));
 let drag = null, dragT;
-function startDrag(h) { if (!c().enabled || !c().windows.layouts || overlay) return; drag = { h, hot: null, open: false }; send(W.capsule, 'hold', true); clearInterval(dragT); dragT = setInterval(trackDrag, 33); clearTimeout(idles.snap); if (!alive(W.snap)) { const w = (W.snap = make('snap', 'snap.html', { focusable: false })); top(w); w.setIgnoreMouseEvents(true); w.webContents.once('did-finish-load', () => setTimeout(() => { if (drag && drag.open) { send(w, 'scene', scene(w)); send(w, 'snap', { boxes: snapBoxes, hot: drag.hot }); } }, 60)); } }
+function startDrag(h) { if (!c().enabled || !c().windows.layouts || overlay) return; drag = { h, hot: null, open: false }; send(W.capsule, 'hold', true); clearInterval(dragT); dragT = setInterval(trackDrag, 33); clearTimeout(idles.snap); if (!alive(W.snap)) { const w = (W.snap = make('snap', 'snap.html', { focusable: false })); top(w); w.setIgnoreMouseEvents(true); } }
 function trackDrag() {
   if (!drag) return clearInterval(dragT); const b = disp().bounds, p = screen.getCursorScreenPoint(), o = { x: b.x + Math.round((b.width - snapSize.width) / 2), y: b.y + 34, ...snapSize };
   const inTop = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + 26, near = p.x > o.x - 60 && p.x < o.x + o.width + 60 && p.y >= b.y && p.y < o.y + o.height + 46;
@@ -927,7 +933,7 @@ let peekT;
 function peekTaskbar(ms = 10000) {
   if (c().general.taskbar !== 'hide') return;
   peek = true; native.try('taskbar', { hide: false }); if (alive(W.dock)) W.dock.hide();
-  clearTimeout(peekT); peekT = setTimeout(() => { peek = false; if (c().enabled) { native.try('taskbar', { hide: c().general.taskbar === 'hide' }); showInactive(W.dock); } }, ms);
+  clearTimeout(peekT); peekT = setTimeout(() => { peek = false; if (c().enabled) { native.try('taskbar', { hide: c().general.taskbar === 'hide' }); showBar(W.dock); } }, ms);
 }
 
 // ───────────────────────── Mises à jour ─────────────────────────
@@ -981,7 +987,7 @@ function startVeille(asked) {
 async function stopVeille() {
   if (!veille.length || Date.now() - veilleAt < 900) return; const l = veille; veille = [];
   if (c().veille.lock) { await native.try('lock'); await sleep(700); }
-  l.forEach((w) => send(w, 'bye')); await sleep(320); l.forEach((w) => alive(w) && w.destroy()); updateCover(); pollPointer();
+  l.forEach((w) => send(w, 'bye')); await sleep(320); l.forEach(drop); updateCover(); pollPointer();
 }
 function watchIdle() {
   const k = c().veille; if (!c().enabled || !k.on || veille.length || (fg && fg.fullscreen) || (k.media && lastMedia && lastMedia.playing)) return;
@@ -1102,7 +1108,8 @@ function keepUndo(key) {
 }
 const FOLDERS = { home: 'home', desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
 const api = {
-  boot: (_a, w) => ({ pro: pro ? pro.view() : null, scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, vu: w.isVisible() && !w.isMinimized(), version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }),
+  pret: (_a, w) => { w.pret = true; const l = [...w.garde]; w.garde.clear(); for (const [ch, d] of l) send(w, ch, d); },
+  boot: (_a, w) => { for (const k of ['scene', 'config', 'status', 'fg', 'dock', 'shortcut-state', 'pro', 'vu']) w.garde.delete(k); return { pro: pro ? pro.view() : null, scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, vu: w.isVisible() && !w.isMinimized(), version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }; },
   set: (p) => { keepUndo(Object.keys(p || {}).map((k) => k + '.' + Object.keys((p[k] && typeof p[k] === 'object' && !Array.isArray(p[k]) && p[k]) || {})).join()); setConfig(p); return c(); },
   undo: () => { const u = undos.pop(); if (!u) return 0; undoKey = ''; let p = JSON.parse(u); for (const k of ['v', 'enabled', 'welcomed', 'tour']) delete p[k]; if (pro) p = pro.allow(p) || {}; cfg.set(p); syncClock(); onConfig(true); return undos.length + 1; },
   'undo-count': () => undos.length,
@@ -1245,7 +1252,7 @@ app.whenReady().then(async () => {
   native.on('windows', (l) => { wins = l || []; for (const [h, x] of shots) { const w = wins.find((y) => y.hwnd === h); if (!w || (!w.min && Date.now() - x.at > 3000)) shots.delete(h); } fitNew(); syncHidden(); updateCover(); pushDock(); });
   const onFg = (f) => {
     const was = fg && fg.fullscreen; if (f && !(alive(W.settings) && f.hwnd === hwnd(W.settings))) fg = f; else if (f) fg = { ...f, caption: null };
-    syncCapsule(); broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen)) { for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else if (!(peek && w === W.dock)) showInactive(w); } raise(); }
+    syncCapsule(); broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen)) { for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else showBar(w); } raise(); }
     syncHidden();
     updateCover(); pushDock(); placeLights();
     if (f && f.app && alive(W.widgets) && W.widgets.isFocusable() && !W.widgets.isFocused()) { W.widgets.setFocusable(false); native.try('widgetLayer', { hwnd: hwnd(W.widgets) }); }
@@ -1303,6 +1310,8 @@ app.on('before-quit', (e) => {
   // Une version déjà téléchargée s'installe quand on quitte Nacre
   step(() => { if (!installing && updater && updater.s.phase === 'ready' && updAuto() && !updater.failed() && ownFolder()) updInstall(false); });
   quitting = true;
-  step(() => globalShortcut.unregisterAll()); step(saveAll); step(() => all().forEach((w) => w.destroy()));
+  // La barre des tâches de Windows revient en tout premier, même si la suite devait prendre du temps
+  step(() => { if (native) native.p ? native.try('taskbar', { hide: false }) : native.rescue(); });
+  step(() => globalShortcut.unregisterAll()); step(saveAll); step(() => all().forEach(drop));
   (native ? native.stop() : Promise.resolve()).catch(() => {}).finally(() => { if (installing) try { spawn(installing.f, installing.args, { detached: true, stdio: 'ignore' }).on('error', (x) => log('installeur', x.message)).unref(); } catch (x) { log('installeur', x.message); } setTimeout(() => app.exit(0), installing ? 250 : 0); });
 });

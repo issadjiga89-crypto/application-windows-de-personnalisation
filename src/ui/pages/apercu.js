@@ -16,3 +16,4 @@ addEventListener('mousedown', (e) => {
   const m = e.target.closest('[data-m]'); if (m) return api('media', m.dataset.m).then((r) => { if (r && d) { d.media = r; const b = ap.querySelectorAll('footer button')[1]; if (b) b.innerHTML = icon(r.playing ? 'pause' : 'play', 17); } });
   const x = e.target.closest('[data-x]'), c = e.target.closest('.cd'); if (x) return api('apercu-do', { hwnd: d.cards[+x.dataset.x].hwnd, op: 'close' }); if (c) api('apercu-do', { hwnd: d.cards[+c.dataset.i].hwnd, op: e.button === 1 ? 'close' : 'open' });
 });
+api('pret');

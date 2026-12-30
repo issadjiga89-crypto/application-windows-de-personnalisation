@@ -4,8 +4,8 @@ import { Glass } from '../lib/glass.js';
 import { CATALOG, SIZES, DEMO, byType, draw as wdraw, loadPro } from '../lib/widgets.js';
 import { Wall, quad } from '../lib/wall.js';
 const root = $('#app'); let PRO = null; let page = 'accueil', apps = [], all = [], mine = [], sc = {}, minis = [];
-/** Range les aperçus des pages quittées. */
-function balai() { minis = minis.filter((m) => { if (m.cv.isConnected) return true; m.dispose(); return false; }); }
+/** Les aperçus des pages quittées sont mis de côté pour resservir : les refaire à chaque clic coûterait cher à la carte graphique. */
+let libres = []; function balai() { for (const m of minis) if (!m.cv.isConnected) { m.repos = true; libres.push(m); } minis = minis.filter((m) => m.cv.isConnected); while (libres.length > 2) libres.shift().dispose(); }
 const { boot } = await start({ glass: false, scene: (s) => { balai(); minis.forEach((m) => m.setScene(s)); } });
 on('vu', (v) => minis.forEach((m) => m.seen(v)));
 await loadPro(boot); sc = boot.shortcutState; const cfg = () => store.scene.config;
@@ -29,11 +29,30 @@ const AMB = [
 const oc = new OffscreenCanvas(480, 300), ogl = oc.getContext('webgl2', { preserveDrawingBuffer: true }); let owall = null, hover = null; const oinit = () => { if (!ogl) return; quad(ogl); owall = new Wall(ogl); }; oinit();
 oc.addEventListener('webglcontextlost', (e) => { e.preventDefault(); owall = null; }); oc.addEventListener('webglcontextrestored', () => { oinit(); thumbs(); });
 const cache = new Map();
-function thumb(cv, w, t = 31) { if (!owall) return; ogl.viewport(0, 0, 480, 300); owall.draw({ kind: 'shader', ...w }, { screen: { w: 1600, h: 1000 }, off: { x: 0, y: 0 }, view: { w: 1600, h: 1000 }, t }); cv.width = 480; cv.height = 300; cv.getContext('2d').drawImage(oc, 0, 0); }
-/** Les vignettes d'origine sont des images toutes prêtes ; seules les couleurs personnelles sont dessinées, une par image affichée. */
-let thQ = []; function thNext() { const f = thQ.shift(); if (!f) return; f(); requestAnimationFrame(thNext); }
-function thumbs() { document.querySelectorAll('canvas[data-w]').forEach((c) => { const w = JSON.parse(c.dataset.w), k = c.dataset.w, m = cache.get(k), wd = boot.walls.find((x) => x.id === w.id), std = wd && !wd.pro && (!w.palette || JSON.stringify(w.palette) === JSON.stringify(wd.palettes[0][1])); c.width = 480; c.height = 300; if (std) { const im = new Image(); im.onload = () => { if (!hover || hover.c !== c) c.getContext('2d').drawImage(im, 0, 0, 480, 300); }; im.src = `../thumbs/${w.id}.jpg`; } else if (m) { c.width = 480; c.height = 300; c.getContext('2d').drawImage(m, 0, 0); } else { if (!thQ.length) requestAnimationFrame(thNext); thQ.push(() => { if (!c.isConnected) return; thumb(c, w); const o = new OffscreenCanvas(480, 300); o.getContext('2d').drawImage(c, 0, 0); if (cache.size > 60) cache.clear(); cache.set(k, o); }); } c.closest('button').onmouseenter = () => { const v = !hover; hover = { c, w, t0: performance.now(), last: 0 }; if (v) requestAnimationFrame(anime); }; c.closest('button').onmouseleave = () => { hover = null; }; }); }
-function anime(n) { if (!hover || !hover.c.isConnected || !store.vu) return void (hover = null); requestAnimationFrame(anime); if (n - hover.last > 40) { hover.last = n; thumb(hover.c, hover.w, 31 + (n - hover.t0) / 400); } }
+function peint(w, t = 31) { if (!owall) return false; ogl.viewport(0, 0, 480, 300); owall.draw({ kind: 'shader', ...w }, { screen: { w: 1600, h: 1000 }, off: { x: 0, y: 0 }, view: { w: 1600, h: 1000 }, t }); return true; }
+/** Les vignettes d'origine sont des images toutes prêtes ; seules les autres sont dessinées, une par une, puis gardées. */
+const prete = (w) => { const d = boot.walls.find((x) => x.id === w.id); return d && !d.pro && (!w.palette || JSON.stringify(w.palette) === JSON.stringify(d.palettes[0][1])) ? `../thumbs/${w.id}.jpg` : null; };
+let thQ = [], thRun = false;
+async function thNext() {
+  for (let q; (q = thQ.shift());) {
+    if (!q.c.isConnected) continue; if (cache.has(q.k)) { q.c.src = cache.get(q.k); continue; } if (!peint(q.w)) break;
+    const u = URL.createObjectURL(await oc.convertToBlob({ type: 'image/jpeg', quality: 0.88 })); if (cache.size > 60) { cache.forEach((x) => URL.revokeObjectURL(x)); cache.clear(); } cache.set(q.k, u); if (q.c.isConnected) q.c.src = u;
+    await new Promise(requestAnimationFrame);
+  }
+  thRun = false;
+}
+function thumbs() {
+  document.querySelectorAll('[data-w]').forEach((c) => {
+    const k = c.dataset.w, w = JSON.parse(k), u = prete(w) || cache.get(k), b = c.closest('button'); if (u) c.src = u; else { thQ.push({ c, w, k }); if (!thRun) { thRun = true; thNext().catch(() => { thRun = false; }); } }
+    b.onmouseenter = () => { const v = !hover; hover = { c, w, t0: performance.now(), last: 0 }; if (v) requestAnimationFrame(anime); }; b.onmouseleave = () => { hover = null; vif.remove(); };
+  });
+}
+// Au survol, la vignette s'anime : une seule surface vivante à la fois
+const vif = document.createElement('canvas'), vx = vif.getContext('2d'); vif.width = 480; vif.height = 300;
+function anime(n) {
+  if (!hover || !hover.c.isConnected || !store.vu) { hover = null; return vif.remove(); } requestAnimationFrame(anime);
+  if (n - hover.last > 40 && !thRun) { hover.last = n; if (peint(hover.w, 31 + (n - hover.t0) / 400)) { vx.drawImage(oc, 0, 0); if (vif.previousSibling !== hover.c) hover.c.after(vif); } }
+}
 
 // ── Mini-bureau ──
 const mini = (win) => `<div class="mini"><canvas></canvas><div class="mb"><span>${LOGO(13)}<b>Bureau</b><span class="mm">Fichier&nbsp; Édition&nbsp; Aller</span></span><span>${icon('volume', 13)}${icon('wifi', 13)}${icon('control', 13)}10:24</span></div><div class="md"></div>${win ? '<div class="mw" data-glass="panel">Verre<small>Aperçu en direct</small></div>' : ''}</div>`;
@@ -50,7 +69,14 @@ function refreshMini() {
     m.classList.toggle('lt', c.glass.tone === 'light'); const mb = $('.mb', m), md = $('.md', m); const bl = c.bar.link && d.on ? (d.position === 'bottom' || d.layout === 'compact' ? d.layout : 'classic') : 'classic', bm = bl === 'islands' || bl === 'full'; mb.style.display = c.bar.on && !bm ? '' : 'none'; mb.classList.toggle('fl', bl === 'compact'); mb.classList.toggle('gl', c.bar.style !== 'clear'); if (c.bar.style !== 'clear') mb.dataset.glass = 'bar'; else delete mb.dataset.glass; $('.mm', m).style.display = c.bar.menus ? '' : 'none'; md.className = `md ${d.position} ${d.icons} ${d.layout}`; md.style.display = d.on ? '' : 'none'; const mk = d.layout + d.position; if (md.dataset.k !== mk) { md.dataset.k = mk; md.innerHTML = miniDock(d); } if (d.layout === 'full' && d.position === 'bottom') md.dataset.glass = 'bar'; else delete md.dataset.glass;
   }); minis.forEach((m) => { m.dirty = true; });
 }
-function mountMini() { balai(); document.querySelectorAll(wiz >= 0 ? '.wel .mini' : '.mini').forEach((h) => { const scr = store.scene.screen; const g = new Glass($('canvas', h), { host: h, wallpaper: true, map: (W, H) => { const v = { w: scr.w, h: (scr.w * H) / W }; return { screen: scr, off: { x: 0, y: (scr.h - v.h) / 2 }, view: v }; } }); g.setScene({ ...store.scene, hidden: false }); minis.push(g); }); refreshMini(); }
+function mountMini() {
+  balai(); document.querySelectorAll(wiz >= 0 ? '.wel .mini' : '.mini').forEach((h) => {
+    const cv = $('canvas', h); if (minis.some((m) => m.cv === cv)) return; let g = libres.pop();
+    if (g) { cv.replaceWith(g.cv); g.host = h; g.repos = false; }
+    else g = new Glass(cv, { host: h, wallpaper: true, map: (W, H) => { const scr = store.scene.screen, v = { w: scr.w, h: (scr.w * H) / W }; return { screen: scr, off: { x: 0, y: (scr.h - v.h) / 2 }, view: v }; } });
+    g.setScene({ ...store.scene, hidden: false }); minis.push(g);
+  }); refreshMini();
+}
 
 // ── Briques de réglage ──
 const row = (t, s, c, dis) => `<div class="row ${dis ? 'dis' : ''}"><div><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
@@ -69,7 +95,7 @@ const CATS = ['Verre bleu', 'Plage', 'Coucher de soleil', 'Nature', 'Ville', 'Am
 const cats = () => ['Tout', ...CATS, ...PCAT, ...new Set(mineW.map((m) => m.cat).filter((c) => !CATS.includes(c) && c !== 'Mes images')), 'Mes images'];
 function wallCards(w) {
   const ok = (c) => cat === 'Tout' || c === cat, on = (f) => (w.kind === 'file' && w.file === f ? 'on' : ''), M = mineW.filter((m) => ok(m.cat) || cat === 'Mes images');
-  return boot.walls.filter((x) => ok(x.cat)).map((x) => `<button class="wp ${w.kind === 'shader' && w.id === x.id ? 'on' : ''}" data-wall="${x.id}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: x.id, palette: w.id === x.id ? w.palette : null }))}'></canvas><em>${x.pro ? 'Pro' : 'Animé'}</em></span><b>${x.name}</b><small>${x.note}</small></button>`).join('') +
+  return boot.walls.filter((x) => ok(x.cat)).map((x) => `<button class="wp ${w.kind === 'shader' && w.id === x.id ? 'on' : ''}" data-wall="${x.id}"><span class="im"><img data-w='${esc(JSON.stringify({ id: x.id, palette: w.id === x.id ? w.palette : null }))}' alt=""><em>${x.pro ? 'Pro' : 'Animé'}</em></span><b>${x.name}</b><small>${x.note}</small></button>`).join('') +
     photos.filter((p) => ok(p.cat)).map((p) => `<button class="wp ${on('photo:' + p.id)}" data-img="photo:${p.id}"><span class="im"><img src="${esc(p.url)}" alt="" loading="lazy"></span><b>${esc(p.name)}</b><small>Photo : ${esc(p.by)}</small></button>`).join('') +
     M.map((m) => `<div class="wp ${on(m.file)}"><button class="im" data-img="${esc(m.file)}" aria-label="${esc(m.name)}">${m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : m.video ? `<video src="${esc(m.url)}" preload="metadata" muted></video>` : `<img src="${esc(m.url)}" alt="" loading="lazy">`}</button><b>${esc(m.name)}</b><small>${m.small ? `Petite image (${m.w} px), un peu floue en plein écran` : esc(m.cat)}</small><span class="wmv"><select data-mcat="${m.id}" aria-label="Catégorie de ${esc(m.name)}">${[...CATS, 'Mes images'].map((c) => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select><button data-mdel="${m.id}" title="Retirer de Nacre" aria-label="Retirer">${icon('trash', 16)}</button></span></div>`).join('') +
     `<button class="wp" data-madd><span class="im"><span class="add">${icon('plus', 28)}</span></span><b>Ajouter des images</b><small>${cat === 'Tout' || cat === 'Mes images' ? 'Une ou plusieurs, photos ou vidéos' : `Rangées dans « ${esc(cat)} »`}</small></button>`;
@@ -104,7 +130,7 @@ let undoN = 0; const undoDraw = (n) => { undoN = n; const b = $('#undo'); if (b)
 const undo = async () => { if (!(await api('undo'))) return toast('Rien à annuler'); undoDraw(await api('undo-count')); setTimeout(() => render(false), 60); toast('Changement annulé'); };
 const PAGES = {
   accueil: () => head('Ton bureau', cfg().enabled ? 'Nacre est active. Chaque réglage s’applique tout de suite, et tout redevient comme avant quand tu la désactives.' : 'Nacre est désactivée : tu vois ici ce qu’elle donnera. Active-la avec l’interrupteur en bas à gauche.') + mini() +
-    h2('Ambiances') + `<div class="gal">${AMB.map((a, i) => `<button class="wp" data-amb="${i}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}'></canvas></span><b>${a.n}</b><small>${a.d}</small></button>`).join('')}</div>` +
+    h2('Ambiances') + `<div class="gal">${AMB.map((a, i) => `<button class="wp" data-amb="${i}"><span class="im"><img data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}' alt=""></span><b>${a.n}</b><small>${a.d}</small></button>`).join('')}</div>` +
     h2('Écran de départ') + rows(row('Grande heure, recherche et dossiers', 'Ajoute le fond Onde et deux widgets sans cadre. Tes autres widgets restent en place.', '<button class="btn" data-depart>Appliquer</button>')) +
     h2('Raccourcis à connaître') + rows(...['spotlight', 'control', 'launchpad', 'wallpaper-next'].map((a) => cfg().shortcuts.find((s) => s.action === a && s.keys)).filter(Boolean).map((s) => row(act(s.action).label, '', `<span class="rec" style="background:none">${keys(s.keys)}</span>`))),
   fonds: () => { const w = cfg().wallpaper, cur = boot.walls.find((x) => x.id === w.id) || boot.walls[0], ps = JSON.stringify(w.palette || cur.palettes[0][1]), pal = w.palette || cur.palettes[0][1]; return head('Fonds d’écran', 'Des fonds animés dessinés en direct, des photos, et tes propres images rangées par catégorie.') +
@@ -184,7 +210,7 @@ function wizBody() {
   const c = cfg(), up = c.welcomed;
   return [
     () => `${LOGO(54, false)}<h1>${up ? 'Nacre fait peau neuve' : 'Bienvenue dans Nacre'}</h1><p>${up ? 'Verre bleuté, icônes en relief et quatre docks. Tes réglages sont gardés.' : 'Ton bureau en verre pour Windows. Quelques choix et c’est parti.'}</p><ul><li><i>${icon('dock', 20)}</i>Un dock et une barre de menus en verre</li><li><i>${icon('control', 20)}</i>Wi-Fi, Bluetooth, son et batterie au même endroit</li><li><i>${icon('search', 20)}</i>Une recherche instantanée</li><li><i>${icon('restart', 20)}</i>Tout redevient comme avant dès que tu quittes</li></ul>`,
-    () => `<h1>Choisis ton style</h1><p>L’aperçu change derrière. Tout reste modifiable ensuite.</p><div class="wg">${AMB.slice(0, 6).map((a, i) => `<button class="wp ${amb === i ? 'on' : ''}" data-amb="${i}"><span class="im"><canvas data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}'></canvas></span><b>${a.n}</b></button>`).join('')}</div>`,
+    () => `<h1>Choisis ton style</h1><p>L’aperçu change derrière. Tout reste modifiable ensuite.</p><div class="wg">${AMB.slice(0, 6).map((a, i) => `<button class="wp ${amb === i ? 'on' : ''}" data-amb="${i}"><span class="im"><img data-w='${esc(JSON.stringify({ id: a.w[0], palette: a.w[1] }))}' alt=""></span><b>${a.n}</b></button>`).join('')}</div>`,
     () => `<h1>Quel dock te plaît ?</h1><p>Regarde en bas : il s’affiche en direct.</p><div class="wl">${LAYS.map(([v, n]) => `<button data-lay="${v}" aria-pressed="${c.dock.layout === v}">${n}</button>`).join('')}</div><h3>Icônes</h3><div class="wl">${[['glass', 'Sur verre'], ['color', 'Pleines'], ['mono', 'Neutres']].map(([v, n]) => `<button data-wic="${v}" aria-pressed="${c.dock.icons === v}">${n}</button>`).join('')}</div>`,
     () => `<h1>Quelques options</h1><p>Mets ce qui te convient.</p><div class="wt">${TOGG.map(([p, e, t, d]) => `<div><i>${icon(e, 20)}</i><span><b>${t}</b><small>${d}</small></span><button class="sw" role="switch" aria-label="${t}" aria-checked="${!!tget(p)}" data-tg="${p}"></button></div>`).join('')}</div>`,
     () => { const k = (a) => (c.shortcuts.find((s) => s.action === a && s.keys) || {}).keys, l = [['spotlight', 'Rechercher'], ['control', 'Centre de contrôle'], ['launchpad', 'Toutes les applications']].filter(([a]) => k(a)); return `<h1>Tout est prêt</h1><p>${l.length ? 'Trois raccourcis utiles à retenir :' : 'Tu peux lancer Nacre.'}</p><div class="wk">${l.map(([a, t]) => `<div><span>${t}</span><span>${keys(k(a))}</span></div>`).join('')}<div class="sos"><span>Quitter Nacre à tout moment</span><span>${keys('Ctrl+Alt+Shift+Q')}</span></div></div>`; }
@@ -279,3 +305,4 @@ if (boot.pro) {
 addEventListener('keydown', (e) => { if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !rec && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); undo(); } });
 addEventListener('resize', refreshMini);
 render();
+api('pret');

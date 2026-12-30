@@ -56,3 +56,4 @@ on('fg', (f) => { C.fg = f; draw(); }); on('dock', (m) => { setModel(m); draw();
 battery((b) => { bat = b; draw(); });
 { const ro = new ResizeObserver(() => { G.settle(); }); ro.observe($('#left')); ro.observe($('#right')); }
 ready = true; surface(); draw();
+api('pret');

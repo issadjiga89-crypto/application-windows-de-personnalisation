@@ -19,3 +19,4 @@ function loop(now) {
 }
 const b = await window.nacre.call('boot'); setWalls(b.walls); init(); use(b.scene);
 window.nacre.on('scene', use); window.nacre.on('config', (c) => use({ ...s, config: c }));
+window.nacre.call('pret');

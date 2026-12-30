@@ -35,11 +35,12 @@ export class Glass {
     this.cap = cap; // images par seconde maximum : les widgets n'ont pas besoin de plus
     this.cv = canvas; this.host = host; this.full = wallpaper; this.map = map; this.on = true; this.last = 0; this.raf = 0; this.loop = this.loop.bind(this);
     this.vu = true; this.repos = false; this.vide = false; // fenêtre montrée ; bloc rentré hors de l'écran ; aucune plaque à dessiner
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; document.documentElement.classList.remove('verre'); });
-    canvas.addEventListener('webglcontextrestored', () => this.init());
+    this.end = new AbortController(); const o = { signal: this.end.signal }; // tout est débranché en une fois quand le bloc disparaît
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; document.documentElement.classList.remove('verre'); }, o);
+    canvas.addEventListener('webglcontextrestored', () => this.init(), o);
     // Une animation peut finir après la dernière image dessinée (PC lent) : on redessine alors une fois de plus
-    for (const ev of ['animationend', 'transitionend']) document.addEventListener(ev, () => { this.dirty = true; });
-    document.addEventListener('visibilitychange', () => { this.settle(); });
+    for (const ev of ['animationend', 'transitionend']) document.addEventListener(ev, () => { this.dirty = true; }, o);
+    document.addEventListener('visibilitychange', () => { this.settle(); }, o);
     this.init();
   }
   /** Quelque chose a changé : la boucle repart. Au repos elle est arrêtée, et ne coûte plus rien. */
@@ -49,7 +50,11 @@ export class Glass {
   /** Fenêtre montrée ou cachée. */
   seen(v) { this.vu = v; this.dirty = true; }
   /** Libère la carte graphique : le navigateur n'accepte qu'un petit nombre de surfaces à la fois. */
-  dispose() { this.on = false; if (this.gl) { this.wall.load({ kind: 'shader' }, ''); this.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.gl = null; } }
+  dispose() {
+    this.on = false; this.end.abort(); const gl = this.gl; this.gl = null; if (!gl) return;
+    this.wall.load({ kind: 'shader' }, ''); for (const t of [this.tex, this.lt, this.wall.tex]) if (t) gl.deleteTexture(t);
+    this.cv.width = this.cv.height = 1; gl.getExtension('WEBGL_lose_context')?.loseContext(); this.wall = this.pace = this.g = this.copy = this.shot = null;
+  }
   init() {
     const gl = (this.gl = this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' }));
     if (!gl) return; quad(gl); this.pace = new Pace(gl); this.wall = new Wall(gl); this.lt = null; this.warm = null; this.g = program(gl, VS, FS); this.url = null;

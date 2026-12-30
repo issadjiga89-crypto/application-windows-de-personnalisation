@@ -189,6 +189,7 @@ static class Desktop
                 if (N.FindWindowEx(t, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
                 {
                     var ww = N.FindWindowEx(IntPtr.Zero, t, "WorkerW", null);
+                    if (ww == IntPtr.Zero) for (ww = N.GetWindow(t, 2); ww != IntPtr.Zero && N.Class(ww) != "WorkerW";) ww = N.GetWindow(ww, 2);
                     if (ww != IntPtr.Zero && N.FindWindowEx(ww, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero) parent = ww;
                 }
                 return true;
