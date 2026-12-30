@@ -131,6 +131,9 @@ test('fichiers : une coupure de courant ou un antivirus ne fait jamais perdre le
   assert.equal(logs.length, 4); assert.ok(fs.existsSync(f + '.abime')); fs.writeFileSync(f, 'zzz'); assert.ok(write(f, { a: 3 })); assert.deepEqual(read(f), { a: 3 }); assert.deepEqual(JSON.parse(fs.readFileSync(f + '.bak', 'utf8')), { a: 1 }, 'un fichier abîmé ne remplace pas la copie');
   fs.rmSync(f); assert.deepEqual(read(f), { a: 1 }, 'fichier disparu, copie présente');
   const g = path.join(d, 'dossier'); fs.mkdirSync(g); assert.equal(write(g, { a: 1 }), false, 'écriture impossible : aucun plantage');
+  const p = path.join(d, 'plein.json'), W = fs.writeSync, N = fs.renameSync, faute = (code) => () => { throw Object.assign(new Error(code), { code }); }; assert.ok(write(p, { a: 1 }));
+  try { fs.writeSync = faute('ENOSPC'); assert.equal(write(p, { a: 2 }), false); } finally { fs.writeSync = W; } assert.deepEqual(read(p), { a: 1 }, 'disque plein : l’ancien fichier reste entier'); assert.ok(!fs.existsSync(p + '.tmp'));
+  try { fs.renameSync = faute('EPERM'); assert.ok(write(p, { a: 3 })); } finally { fs.renameSync = N; } assert.deepEqual(read(p), { a: 3 }, 'fichier tenu par un antivirus : écrit quand même');
   const c = new Config(f); c.set({ dock: { size: 61 } }); assert.ok(c.save()); c.set({ dock: { size: 62 } }); assert.ok(c.save()); fs.writeFileSync(f, '\0\0\0\0'); assert.equal(new Config(f).data.dock.size, 61);
   const b = new Config(path.join(g, 'a', 'b.json')); fs.writeFileSync(path.join(g, 'a'), 'fichier à la place du dossier'); assert.equal(b.save(), false); clearTimeout(b.t);
 });

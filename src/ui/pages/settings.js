@@ -234,7 +234,7 @@ root.addEventListener('click', async (e) => {
   const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
   if (d.pro && PRO) return PRO.click(t);
   if (PRO && ((d.wadd && byType(d.wadd).pro) || (d.wall && boot.walls.find((x) => x.id === d.wall)?.pro)) && !boot.pro.ok) { page = 'pro'; render(); return PRO.need(); }
-  if (d.wadd) { await api('widget-add', { type: d.wadd, size: d.z }); return toast(`${byType(d.wadd).name} ajouté sur ton bureau`); }
+  if (d.wadd) { if (!(await api('widget-add', { type: d.wadd, size: d.z }))) return toast('Retire d’abord un widget de ton bureau'); return toast(`${byType(d.wadd).name} ajouté sur ton bureau`); }
   if (d.wdel) return api('widget-del', d.wdel);
   if (t.id === 'undo') return undo();
   if (d.mode) { await api('set', JSON.parse(JSON.stringify(MODES[d.mode].s))); return setTimeout(() => render(false), 60); }

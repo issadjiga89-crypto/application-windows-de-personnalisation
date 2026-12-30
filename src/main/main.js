@@ -351,9 +351,12 @@ async function warmIcons() {
 const appView = (a) => { const i = iconReady.get(appRef(a)); return { id: a.id, name: a.name, glyph: isExplorer(a) ? 'folder' : null, icon: !isExplorer(a) && i ? i.t : null, art: !isExplorer(a) && i ? i.a : null }; };
 const pic = async (a) => { const x = isExplorer(a) ? null : await icon(appRef(a), a.name); return { icon: x && x.t, line: x && x.g, art: x && x.a, glyph: isExplorer(a) ? 'folder' : null }; };
 /** Pour le dock : jamais d'attente. Une fenêtre s'affiche tout de suite, son icône arrive quand elle est prête. */
+const coming = new Set(); let comeT = null;
+/** Une seule attente par icône et une seule mise à jour pour plusieurs icônes prêtes : sinon, avec beaucoup d'applications, chaque icône en relançait d'autres à l'infini. */
+const awaitIcon = (ref, name) => { if (coming.has(ref)) return; coming.add(ref); icon(ref, name).then((u) => { coming.delete(ref); if (u && !comeT) comeT = setTimeout(() => { comeT = null; pushDock(); }, 60); }); };
 function picNow(a) {
   if (isExplorer(a)) return { icon: null, line: null, art: null, glyph: 'folder' };
-  const ref = appRef(a), x = iconReady.get(ref); if (!x) icon(ref, a.name).then((u) => u && pushDock());
+  const ref = appRef(a), x = iconReady.get(ref); if (!x) awaitIcon(ref, a.name);
   return { icon: x ? x.t : null, line: x ? x.g : null, art: x ? x.a : null, glyph: null };
 }
 const appById = (id) => apps.find((a) => a.id === id);
@@ -748,11 +751,14 @@ async function readNotes() {
 // ── Widgets ──
 let widgets = [], widN = 0, widT = null; const widFile = () => path.join(app.getPath('userData'), 'widgets.json');
 let feeds;
+/** Ce que chaque widget range : une valeur d'un autre type est ignorée au lieu de le bloquer. */
+const MAXW = 40, WDATA = { l: 'array', texte: 'string', ville: 'string', villes: 'string', codes: 'string', but: 'string', noms: 'string', dir: 'string', url: 'string', jour: 'string', n: 'number' };
 function loadWidgets() {
   const l = coffre.read(widFile(), Array.isArray, (t) => log('widgets', t)); if (!l) return startWidgets(true); const ids = new Set();
-  for (const x of l) if (x && typeof x === 'object' && typeof x.type === 'string' && Number.isFinite(x.x) && Number.isFinite(x.y)) {
+  for (const x of l) if (widgets.length < MAXW && x && typeof x === 'object' && typeof x.type === 'string' && Number.isFinite(x.x) && Number.isFinite(x.y)) {
     const id = typeof x.id === 'string' && x.id && !ids.has(x.id) ? x.id : 'w' + Date.now().toString(36) + widN++; ids.add(id);
-    widgets.push({ ...x, id, size: ['s', 'm', 'l'].includes(x.size) ? x.size : 's', data: x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? x.data : {} });
+    const data = {}; for (const [k, v] of Object.entries((!Array.isArray(x.data) && x.data) || {})) if (!WDATA[k] || (Array.isArray(v) ? 'array' : typeof v) === WDATA[k]) data[k] = v;
+    if (data.l) data.l = data.l.filter((t) => t && typeof t.t === 'string'); widgets.push({ ...x, id, size: ['s', 'm', 'l'].includes(x.size) ? x.size : 's', data });
   }
 }
 const flushWidgets = () => { if (!widT) return; clearTimeout(widT); widT = null; if (!coffre.write(widFile(), widgets)) { log('widgets : écriture impossible'); widT = setTimeout(flushWidgets, 5000); } };
@@ -1143,7 +1149,7 @@ const api = {
   feed: ({ kind, arg }) => (pro && String(kind).startsWith('pro-') ? pro.feed(kind, arg) : feeds.get(kind, arg)),
   timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
   widgets: () => widgets,
-  'widget-add': ({ type, size }) => { if (String(type).startsWith('pro-') && !(pro && pro.ok)) return null; const it = addWidget(type, size); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; },
+  'widget-add': ({ type, size }) => { if (String(type).startsWith('pro-') && !(pro && pro.ok)) return null; if (widgets.length >= MAXW) { hud({ icon: 'widgets', text: `${MAXW} widgets au maximum`, sub: 'Retires-en un pour en ajouter un autre.' }, 3500); return null; } const it = addWidget(type, size); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; },
   'widget-set': ({ id, patch: p, quiet }) => { const it = widgets.find((x) => x.id === id); if (!it || !p) return; for (const k of ['x', 'y']) if (Number.isFinite(p[k])) it[k] = p[k]; if (['s', 'm', 'l'].includes(p.size)) it.size = p.size; if ('x' in p || 'size' in p) setTimeout(uncover, 120); if (p.data && typeof p.data === 'object') it.data = { ...it.data, ...p.data }; saveWidgets(quiet); },
   'widget-del': (id) => { widgets = widgets.filter((x) => x.id !== id); saveWidgets(); if (!widgets.length) apply(); },
   'widget-photo': async (id) => { const f = await api['pick-file']('photo'); if (f) api['widget-set']({ id, patch: { data: { url: pathToFileURL(f).href } } }); return !!f; },

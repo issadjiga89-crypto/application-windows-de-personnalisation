@@ -13,9 +13,11 @@ function write(file, v, space = 1) {
     // La copie de secours n'est remplacée que par un fichier encore lisible
     if (parse(file) !== undefined) try { fs.copyFileSync(file, file + '.bak'); } catch { /* sans gravité */ }
     fs.renameSync(t, file); return true;
-  } catch {
-    // Fichier tenu un instant par un antivirus ou l'indexation : on écrit directement dedans
-    try { fs.writeFileSync(file, s); fs.rmSync(t, { force: true }); return true; } catch { return false; }
+  } catch (e) {
+    try { fs.rmSync(t, { force: true }); } catch { /* sans gravité */ }
+    // Fichier tenu un instant par un antivirus ou l'indexation : on écrit directement dedans. Jamais si le disque est plein : l'ancien contenu serait perdu.
+    if (!/^(EPERM|EACCES|EBUSY|UNKNOWN)$/.test(e.code)) return false;
+    try { fs.writeFileSync(file, s); return true; } catch { return false; }
   }
 }
 function parse(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return undefined; } }
