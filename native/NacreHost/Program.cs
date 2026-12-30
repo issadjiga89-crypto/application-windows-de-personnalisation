@@ -110,6 +110,8 @@ static class Program
         Win["show"] = a => Wins.Show(H(a), B(a, "quiet"));
         Win["look"] = a => Wins.Look((System.Collections.IEnumerable)a["hwnds"]);
         Fast["deskMenu"] = a => DeskMenu.Set(B(a, "on"));
+        Bg["iconGrid"] = a => DeskMenu.Grid();
+        Bg["iconMove"] = a => DeskMenu.Move((System.Collections.IEnumerable)a["list"]);
         Bg["deskState"] = a => DeskMenu.State();
         Bg["deskDo"] = a => DeskMenu.Do(S(a, "op"), I(a, "x"), I(a, "y"));
         Fast["thumbs"] = a => Thumbs.Show((System.Collections.IEnumerable)a["list"]);
@@ -121,7 +123,7 @@ static class Program
         Win["keysTo"] = a => Wins.KeysTo(H(a), S(a, "combo"));
         Win["restoreAll"] = a => Wins.RestoreAll();
         Win["fit"] = a => Wins.Fit(H(a), I(a, "top"), I(a, "gap"));
-        Fast["iconsTop"] = a => Desktop.IconsTop(I(a, "top"));
+        Fast["iconsTop"] = a => Desktop.IconsTop(I(a, "top"), I(a, "bottom"));
         Win["close"] = a => { Wins.Guard(H(a)); return N.PostMessage(H(a), 0x0112, (IntPtr)0xF060, IntPtr.Zero); };
         Win["snap"] = a => Wins.Snap(H(a), S(a, "zone"), I(a, "gap"));
         Bg["capwin"] = a => Wins.Capture(H(a), I(a, "max", 0));

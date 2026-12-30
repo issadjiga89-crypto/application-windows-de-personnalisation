@@ -17,7 +17,7 @@ static class Desktop
     public static void Start()
     {
         guard = new Timer { Interval = 700 };
-        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); if (iconsTop > 0 && tries < 3 && ++wait % 4 == 0) PlaceIcons(); };
+        guard.Tick += (s, e) => { if (hidden) foreach (var h in Trays()) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0); if (Shifted && tries < 3 && ++wait % 4 == 0) PlaceIcons(); };
         msg = new MsgWindow();
     }
 
@@ -39,7 +39,7 @@ static class Desktop
     }
 
     // ── Icônes du bureau : décalées sous la barre de menus, sans toucher à la place laissée aux fenêtres ──
-    static int iconsTop;
+    static int iconsTop, iconsBottom; static bool Shifted => iconsTop > 0 || iconsBottom > 0;
     public static IntPtr IconList()
     {
         var pm = N.FindWindow("Progman", null);
@@ -51,17 +51,22 @@ static class Desktop
     {
         var l = IconList(); if (l == IntPtr.Zero) return;
         N.GetWindowRect(l, out var r); var v = SystemInformation.VirtualScreen;
-        if (r.T == v.Top + iconsTop && r.B == v.Bottom) { tries = 3; return; }
+        if (r.T == v.Top + iconsTop && r.B == v.Bottom - iconsBottom) { tries = 3; return; }
         tries++;
-        if (iconsTop > 0 && tries >= 3)
+        if (Shifted && tries >= 3)
         {
             // Windows garde ses icônes où il veut : on les lui rend, une fois pour toutes, au lieu d'insister.
-            iconsTop = 0; refused = true; Program.Emit("log", "icônes du bureau : décalage refusé, abandonné");
+            iconsTop = iconsBottom = 0; refused = true; Program.Emit("log", "icônes du bureau : décalage refusé, abandonné");
         }
-        N.SetWindowPos(l, IntPtr.Zero, 0, iconsTop, v.Width, v.Height - iconsTop, 0x4014);
+        N.SetWindowPos(l, IntPtr.Zero, 0, iconsTop, v.Width, v.Height - iconsTop - iconsBottom, 0x4014);
     }
     static int tries, wait; static bool refused;
-    public static bool IconsTop(int top) { if (refused && top > 0) return false; if (top == iconsTop) { if (top == 0) return true; } iconsTop = Math.Max(0, Math.Min(200, top)); tries = iconsTop > 0 ? 0 : 3; PlaceIcons(); if (iconsTop > 0) guard.Start(); return true; }
+    public static bool IconsTop(int top, int bottom)
+    {
+        top = Math.Max(0, Math.Min(200, top)); bottom = Math.Max(0, Math.Min(260, bottom)); bool on = top > 0 || bottom > 0;
+        if (refused && on) return false; if (!on && !Shifted) return true;
+        iconsTop = top; iconsBottom = bottom; tries = on ? 0 : 3; PlaceIcons(); if (Shifted) guard.Start(); return true;
+    }
     /// Appelée depuis un autre fil quand le moteur ne répond plus.
     public static void Emergency() { foreach (var h in Trays()) N.ShowWindowAsync(h, 5); }
     /// Dernier recours avant de quitter de force : la barre des tâches, avec son réglage d'origine.
@@ -94,7 +99,7 @@ static class Desktop
         }
         else
         {
-            hidden = false; if (iconsTop == 0) guard.Stop();
+            hidden = false; if (!Shifted) guard.Stop();
             foreach (var h in Trays()) N.ShowWindow(h, 5);
             if (original >= 0) SetState(original);
             try { File.Delete(StateFile); } catch { }
@@ -105,7 +110,7 @@ static class Desktop
     {
         // La barre d'abord ; chaque étape est isolée pour qu'un échec n'empêche pas les suivantes.
         try { if (hidden) Taskbar(false); } catch { }
-        try { if (iconsTop > 0) IconsTop(0); } catch { }
+        try { if (Shifted) IconsTop(0, 0); } catch { }
         foreach (var b in new List<AppBar>(bars.Values)) try { b.Remove(); } catch { }
         bars.Clear();
         try { RefreshDesktop(); } catch { }

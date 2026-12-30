@@ -38,7 +38,9 @@ module.exports = (host) => {
       case 'trash': return { count: 3, size: 1024 };
       case 'look': return a.hwnds.map((h) => { const w = wins.find((x) => x.hwnd === h); return { hwnd: h, on: !!w, min: !!w && w.min, fg: !!w && h === wins[2]?.hwnd, shown: !!w }; });
       case 'thumbs': return a.list.map(() => false);
-      case 'icons': return [];
+      case 'icons': return (host.desk || { items: [] }).items.map((i) => ({ x: i.x - 13, y: i.y, w: 74, h: 84 }));
+      case 'iconGrid': return host.desk ? { left: 0, top: 0, ...host.desk, items: host.desk.items.map((i) => ({ ...i })) } : null;
+      case 'iconMove': for (const m of a.list) Object.assign(host.desk.items.find((i) => i.id === m.id), { x: m.x, y: m.y }); return a.list.length;
       case 'behind': return { no: true };
       case 'minimize': case 'show': wins = wins.map((w) => (w.hwnd === a.hwnd ? { ...w, min: m === 'minimize' } : w)); host.emit('windows', wins); return true;
       case 'close': wins = wins.filter((w) => w.hwnd !== a.hwnd); host.emit('windows', wins); return true;

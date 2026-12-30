@@ -20,7 +20,7 @@ const LAYOUTS = require('../ui/lib/layouts.json');
 const PHOTOS = require('../ui/photos/photos.json');
 const { Library } = require('./library');
 const traylib = require('./tray');
-const notif = require('./historique');
+const notif = require('./historique'), icones = require('./icones');
 
 const WIN = process.platform === 'win32';
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -198,7 +198,7 @@ async function setUp() {
   if (!cf.enabled) {
     closeApercu(true); overlay = null; drag = null; clearInterval(dragT);
     for (const n of ['bar', 'dock', 'overlay', 'hud', 'fx', 'lights', 'capsule', 'widgets', 'snap', 'apercu']) destroy(n);
-    walls.forEach(drop);
+    walls.forEach(drop); untidyIcons().catch(() => {});
     // La barre des tâches d'abord ; aucune étape n'attend la suivante si le moteur est lent
     await Promise.all([native.try('taskbar', { hide: false }), native.try('reserve', { top: 0, bottom: 0 }), native.try('iconsTop', { top: 0 }), native.try('winTap', { on: false }), native.try('deskMenu', { on: false })]);
     syncWalls(); send(W.settings, 'scene', scene(W.settings));
@@ -237,7 +237,7 @@ async function setUp() {
   pushDock(true); placeLights(); syncWalls();
   await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek }); if (off()) return;
   await native.try('reserve', { top: Math.round(barReserve() * sf), bottom: pos === 'bottom' ? res : 0, left: pos === 'left' ? res : 0, right: pos === 'right' ? res : 0 });
-  await native.try('iconsTop', { top: barOn() && cf.bar.hide === 'smart' && cf.bar.shiftIcons ? Math.round(barH() * sf) : 0 });
+  await shiftIcons();
   if (off()) return; layout(); setTimeout(holdPlaces, 400);
   await native.try('winTap', { on: cf.general.winTap !== 'none', x: cf.general.winX });
   await native.try('deskMenu', { on: cf.general.deskMenu });
@@ -725,7 +725,7 @@ async function openDeskMenu(p) {
 async function deskDo(op) {
   if (op === 'term') { closeOverlay(false); return native.try('open', { file: 'powershell.exe', dir: app.getPath('desktop') }, 60000); }
   await closeOverlay(false); await sleep(op === 'classic' || op === 'paste' ? 60 : 0); const ok = await native.try('deskDo', { op, x: deskAt.x, y: deskAt.y }, 4000);
-  if (!ok) hud({ icon: 'info', text: 'Windows n’a pas accepté', sub: 'Essaie avec le menu classique : Maj + clic droit.' }); else setTimeout(uncover, 1200);
+  if (!ok) hud({ icon: 'info', text: 'Windows n’a pas accepté', sub: 'Essaie avec le menu classique : Maj + clic droit.' }); else setTimeout(deskCheck, 1200);
 }
 function openWinX(at) {
   if (at) return popMenu(traylib.winx(), at); const r = dockRects['@apps'], d = disp().bounds;
@@ -789,7 +789,36 @@ function addWidget(type, size, quiet) {
 }
 
 // ── Icônes du bureau : un widget ne doit jamais en cacher une. C'est lui qui se décale, les icônes ne bougent pas ──
+const iconTop = () => (barOn() && c().bar.hide === 'smart' && c().bar.shiftIcons ? Math.round(barH() * disp().scaleFactor) : 0);
+let iconAuto = false, iconTries = {}, iconSaved = null;
+const iconFile = () => path.join(app.getPath('userData'), 'icones.json'), iconStay = () => iconSaved || (iconSaved = coffre.read(iconFile(), (x) => x && typeof x === 'object' && !Array.isArray(x)) || {});
+/** Hauteur prise par le dock en bas du bureau, en points. */
+const dockFoot = () => (dockOn() && c().dock.position === 'bottom' && c().dock.hide !== 'always' ? dockThick() + dockGap() : 0);
+// Bureau rangé tout seul par Windows : il suffit de lui donner une hauteur qui s'arrête au-dessus du dock
+const shiftIcons = () => native.try('iconsTop', { top: iconTop(), bottom: iconAuto && c().dock.keepIcons ? Math.round(dockFoot() * disp().scaleFactor) + 4 : 0 });
+/** Une icône coupée par le bas de l'écran ou cachée par le dock rejoint la case libre la plus proche. */
+async function tidyIcons() {
+  if (!c().dock.keepIcons) return untidyIcons();
+  // Lecture légère d'abord : tant que le bureau et le dock n'ont pas changé, l'Explorateur n'est pas dérangé
+  const now = JSON.stringify([await native.try('icons', {}, 5000), disp().bounds, disp().scaleFactor, dockFoot(), c().dock.position, dockOn(), iconTop()]); if (now === tidyIcons.seen) return;
+  const g = await native.try('iconGrid', {}, 6000); if (!g || !Array.isArray(g.items) || !c().enabled) return;
+  if (!!g.auto !== iconAuto) { iconAuto = !!g.auto; await shiftIcons(); } if (g.auto) { tidyIcons.seen = now; return; }
+  const d = disp(), k = d.scaleFactor, b = toPx(d.bounds), o = { x: b.x - g.left, y: b.y - g.top }, side = (p) => (dockOn() && c().dock.position === p && c().dock.hide !== 'always' ? Math.round((dockThick() + dockGap()) * k) : 0), one = screen.getAllDisplays().length < 2;
+  const area = { l: o.x + side('left'), r: o.x + b.width - side('right'), t: o.y + (barOn() && c().bar.hide !== 'always' ? Math.round(barH() * k) : 0), b: o.y + b.height - Math.round(dockFoot() * k) };
+  const mine = (p) => one || (p.x >= o.x - 10 && p.x < o.x + b.width && p.y >= o.y - 10 && p.y < o.y + b.height), wd = c().widgets.on ? widgets.map((w) => ({ x: o.x + w.x * k, y: o.y + w.y * k, w: (w.size === 's' ? 158 : 330) * k, h: (w.size === 'l' ? 330 : 158) * k })) : [];
+  // Windows refuse parfois une place : après deux essais, l'icône est laissée tranquille
+  const moves = icones.plan(g, area, mine, wd).filter((m) => (iconTries[m.id + m.from.x + ',' + m.from.y] || 0) < 2); if (!moves.length) { tidyIcons.seen = now; return; }
+  const n = await native.try('iconMove', { list: moves.map(({ id, x, y }) => ({ id, x, y })) }, 6000); if (!(n > 0)) { if (n === 0) for (const m of moves) iconTries[m.id + m.from.x + ',' + m.from.y] = 2; return; }
+  const mem = iconStay(); for (const m of moves) { const q = m.id + m.from.x + ',' + m.from.y; iconTries[q] = (iconTries[q] || 0) + 1; mem[m.id] = { x: m.x, y: m.y, from: mem[m.id] && mem[m.id].x === m.from.x && mem[m.id].y === m.from.y ? mem[m.id].from : m.from }; }
+  coffre.write(iconFile(), mem); log('icônes du bureau remises à l’écran :', moves.length);
+}
+/** Nacre s'arrête ou l'option est coupée : les icônes déplacées retrouvent leur place, si elle est visible avec la barre de Windows. */
+async function untidyIcons() {
+  const mem = iconStay(); if (!Object.keys(mem).length) return; const g = await native.try('iconGrid', {}, 1500); if (!g || g.auto) return; const d = disp(), b = toPx(d.bounds), o = { x: b.x - g.left, y: b.y - g.top };
+  const l = icones.back(g, mem, { l: o.x, t: o.y, r: o.x + b.width, b: o.y + b.height - Math.round(40 * d.scaleFactor) }); if (l.length) await native.try('iconMove', { list: l }, 1500); iconSaved = {}; iconTries = {}; tidyIcons.seen = ''; coffre.write(iconFile(), iconSaved);
+}
 let iconBusy = false, crowded = '';
+async function deskCheck() { if (!deskCheck.busy && c().enabled && !quitting) { deskCheck.busy = true; try { await tidyIcons(); } finally { deskCheck.busy = false; } } return uncover(); }
 async function uncover() {
   if (iconBusy || !c().enabled || !c().widgets.on || !c().widgets.avoid || !alive(W.widgets) || !widgets.length) return; iconBusy = true;
   try {
@@ -1312,12 +1341,12 @@ app.whenReady().then(async () => {
   setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
   setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media) || (alive(W.capsule) && c().capsule.media) || (alive(W.widgets) && widgets.some((x) => x.type === 'musique'))) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
-  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000); setInterval(watchIdle, 5000); setTimeout(uncover, 8000); setInterval(() => { if (!cover.dock || !fg || fg.desktop) uncover(); }, 8000); setTimeout(readTray, 9000); setInterval(() => { if (c().enabled && c().tray.pins.length) readTray(); }, 10000);
+  setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000); setInterval(watchIdle, 5000); setTimeout(deskCheck, 8000); setInterval(() => { if (!cover.dock || !fg || fg.desktop) deskCheck(); }, 8000); setTimeout(readTray, 9000); setInterval(() => { if (c().enabled && c().tray.pins.length) readTray(); }, 10000);
   powerMonitor.on('lock-screen', () => { if (veille.length && !c().veille.lock) { veilleAt = 0; stopVeille(); } });
   // Un moteur qui ne répond plus est relancé : la barre des tâches et les fenêtres restent accessibles
   let mute = 0; setInterval(async () => { if (native.mock || !native.p) return; try { await native.call('ping', {}, 7000); mute = 0; } catch { if (++mute >= 2 && native.p) { mute = 0; log('moteur muet : relance'); native.p.kill(); } } }, 10000);
   pollPointer(); scheduleRotate();
-  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, uncover, openApercu, closeApercu, ap: () => ap, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
+  if (process.env.NACRE_TEST) require(process.env.NACRE_TEST)({ W, walls: () => walls, act, setConfig, openOverlay, closeOverlay, openSettings, native, c, minimize, restore, pushDock, state: () => ({ fg, wins, model, shortcutState, apps, overlay, shown, cover, widgets, drag }), readTray, readNotes, startDrag, endDrag, uncover, deskCheck, openApercu, closeApercu, ap: () => ap, startVeille, stopVeille, veille: () => veille, library, timer, pro, updater, updRun, updInstall, updIdle, note, say, hud });
 });
 app.on('before-quit', (e) => {
   if (quitting) return; e.preventDefault();
@@ -1329,5 +1358,5 @@ app.on('before-quit', (e) => {
   // La barre des tâches de Windows revient en tout premier, même si la suite devait prendre du temps
   step(() => { if (native) native.p ? native.try('taskbar', { hide: false }) : native.rescue(); });
   step(() => globalShortcut.unregisterAll()); step(saveAll); step(() => all().forEach(drop));
-  (native ? native.stop() : Promise.resolve()).catch(() => {}).finally(() => { if (installing) try { spawn(installing.f, installing.args, { detached: true, stdio: 'ignore' }).on('error', (x) => log('installeur', x.message)).unref(); } catch (x) { log('installeur', x.message); } setTimeout(() => app.exit(0), installing ? 250 : 0); });
+  (native ? (native.p ? untidyIcons().catch(() => {}) : Promise.resolve()).then(() => native.stop()) : Promise.resolve()).catch(() => {}).finally(() => { if (installing) try { spawn(installing.f, installing.args, { detached: true, stdio: 'ignore' }).on('error', (x) => log('installeur', x.message)).unref(); } catch (x) { log('installeur', x.message); } setTimeout(() => app.exit(0), installing ? 250 : 0); });
 });

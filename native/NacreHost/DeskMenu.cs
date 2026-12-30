@@ -78,10 +78,12 @@ static class DeskMenu
     [ComImport, Guid("1AF3A467-214F-4298-908E-06B03E0B39F9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IFolderView2
     {
-        void _1(); void _2(); void _3(); void _4(); void _5(); void _6(); void _7(); void _8(); void _9(); void _10(); void _11(); void _12(); void _13(); void _14();
+        void _1(); void _2(); void _3(); [PreserveSig] int Item(int i, out IntPtr pidl); [PreserveSig] int ItemCount(uint flags, out int n); void _6(); void _7(); void _8();
+        [PreserveSig] int GetItemPosition(IntPtr pidl, out N.POINT p); [PreserveSig] int GetSpacing(out N.POINT p); void _11(); void _12(); void _13();
+        [PreserveSig] int SelectAndPositionItems(uint n, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] IntPtr[] pidls, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] N.POINT[] pts, uint flags);
         void _15(); void _16(); void _17(); void _18(); void _19(); void _20(); void _21();
         [PreserveSig] int SetCurrentFolderFlags(uint mask, uint flags); [PreserveSig] int GetCurrentFolderFlags(out uint flags);
-        void _24(); [PreserveSig] int SetSortColumns([MarshalAs(UnmanagedType.LPArray)] SORT[] s, int n); void _26(); void _27(); void _28(); void _29(); void _30(); void _31(); void _32();
+        void _24(); [PreserveSig] int SetSortColumns([MarshalAs(UnmanagedType.LPArray)] SORT[] s, int n); void _26(); [PreserveSig] int GetItem(int i, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o); void _28(); void _29(); void _30(); void _31(); void _32();
         [PreserveSig] int SetViewModeAndIconSize(int mode, int size); [PreserveSig] int GetViewModeAndIconSize(out int mode, out int size);
     }
     static IFolderView2 View()
@@ -90,6 +92,42 @@ static class DeskMenu
         object disp = sw.FindWindowSW(ref loc, ref root, 8, ref hw, 1); if (disp == null) return null;
         var top = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"); var ib = typeof(IShellBrowser).GUID; if (((IServiceProvider)disp).QueryService(ref top, ref ib, out var b) != 0) return null;
         return ((IShellBrowser)b).QueryActiveShellView(out var v) == 0 ? v as IFolderView2 : null;
+    }
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IShellItem { void _1(); void _2(); [PreserveSig] int GetDisplayName(uint kind, out IntPtr name); }
+    static string Id(IFolderView2 v, int i)
+    {
+        var iid = typeof(IShellItem).GUID; if (v.GetItem(i, ref iid, out var o) != 0 || !(o is IShellItem it) || it.GetDisplayName(0x80028000, out var s) != 0 || s == IntPtr.Zero) return null;
+        try { return Marshal.PtrToStringUni(s); } finally { Marshal.FreeCoTaskMem(s); }
+    }
+    /// Position de chaque icône et taille des cases, telles que l'Explorateur les donne. Null si le bureau ne répond pas ou n'est pas en icônes.
+    public static object Grid()
+    {
+        try
+        {
+            var l = Desktop.IconList(); if (l == IntPtr.Zero || !N.IsWindowVisible(l)) return null; var v = View(); if (v == null) return null;
+            if (v.GetSpacing(out var sp) != 0 || v.GetViewModeAndIconSize(out _, out var size) != 0 || v.GetCurrentFolderFlags(out var f) != 0 || v.ItemCount(2, out var n) != 0) return null;
+            N.GetWindowRect(l, out var r); var o = new List<D>();
+            for (int i = 0; i < n && i < 400; i++)
+            {
+                if (v.Item(i, out var pidl) != 0 || pidl == IntPtr.Zero) continue;
+                try { var id = Id(v, i); if (id != null && v.GetItemPosition(pidl, out var p) == 0) o.Add(new D { ["id"] = id, ["x"] = p.X, ["y"] = p.Y }); } finally { Marshal.FreeCoTaskMem(pidl); }
+            }
+            return new D { ["items"] = o, ["sx"] = sp.X, ["sy"] = sp.Y, ["size"] = size, ["auto"] = (f & 1) != 0, ["left"] = r.L, ["top"] = r.T };
+        }
+        catch { return null; }
+    }
+    /// Pose des icônes à l'endroit demandé. Rien n'est fait pendant qu'un bouton de la souris est enfoncé.
+    public static int Move(System.Collections.IEnumerable list)
+    {
+        if ((N.GetAsyncKeyState(1) & 0x8000) != 0) return -1; var v = View(); if (v == null || v.ItemCount(2, out var n) != 0) return 0;
+        var want = new Dictionary<string, N.POINT>(); foreach (var e in list) if (e is D d) want[(string)d["id"]] = new N.POINT { X = Convert.ToInt32(d["x"]), Y = Convert.ToInt32(d["y"]) };
+        var ids = new List<IntPtr>(); var pts = new List<N.POINT>();
+        try
+        {
+            for (int i = 0; i < n && i < 400; i++) { var id = Id(v, i); if (id == null || !want.TryGetValue(id, out var p) || v.Item(i, out var pidl) != 0) continue; ids.Add(pidl); pts.Add(p); want.Remove(id); }
+            return ids.Count > 0 && v.SelectAndPositionItems((uint)ids.Count, ids.ToArray(), pts.ToArray(), 0x80) >= 0 ? ids.Count : 0;
+        }
+        finally { foreach (var p in ids) Marshal.FreeCoTaskMem(p); }
     }
     static IntPtr DefView() { var l = Desktop.IconList(); if (l != IntPtr.Zero) return GetAncestor(l, 1); return IntPtr.Zero; }
     public static object State() { try { var v = View(); if (v == null) return null; v.GetViewModeAndIconSize(out _, out var s); v.GetCurrentFolderFlags(out var f); return new D { ["size"] = s, ["auto"] = (f & 1) != 0, ["grid"] = (f & 4) != 0 }; } catch { return null; } }
