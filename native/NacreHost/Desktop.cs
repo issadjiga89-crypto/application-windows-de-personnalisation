@@ -215,6 +215,20 @@ static class Desktop
     public static string CurrentWallpaper() { var s = new StringBuilder(520); N.SystemParametersInfo(0x73, 520, s, 0); return s.ToString(); }
     public static void RefreshDesktop() { var w = CurrentWallpaper(); if (!string.IsNullOrEmpty(w)) N.SystemParametersInfo(20, 0, w, 2); }
 
+    /// Ce qui se trouve réellement derrière la barre ou le dock. Leur fenêtre s'exclut elle-même des captures ;
+    /// si Windows ne l'a pas fait, on renonce, pour ne jamais photographier notre propre verre.
+    public static object Behind(IntPtr own, int x, int y, int w, int h, long last)
+    {
+        if (w < 2 || h < 2 || !N.GetWindowDisplayAffinity(own, out var a) || a != 0x11) return new Dictionary<string, object> { ["no"] = true };
+        N.DwmFlush();
+        using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+        {
+            using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h));
+            long sum = 17; var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, b.PixelFormat);
+            try { for (int j = 0; j < h; j += 2) for (int i = 0; i < w - 1; i += 5) sum = (sum * 31 + (Marshal.ReadInt32(d.Scan0, j * d.Stride + i * 3) & 0xF8F8F8)) & 0xFFFFFFFFFFFF; } finally { b.UnlockBits(d); }
+            return sum == last ? new Dictionary<string, object> { ["h"] = sum } : new Dictionary<string, object> { ["h"] = sum, ["img"] = Img.Jpeg(b, 82) };
+        }
+    }
     public static object Capture(int x, int y, int w, int h, int div)
     {
         if (w < 2 || h < 2) return null;

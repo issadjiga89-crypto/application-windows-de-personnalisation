@@ -75,6 +75,8 @@ static class Input
                         else if (ateX) return (IntPtr)1;
                         else if ((N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && !Held()) { alone = false; ateX = true; Neutral(); Program.Emit("winX", null); return (IntPtr)1; }
                     }
+                    // Capture d'écran demandée : le dock et la barre doivent y figurer
+                    if (!up && (k.vkCode == 0x2C || (k.vkCode == 0x53 && (N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0 && (N.GetAsyncKeyState(0x10) & 0x8000) != 0))) Program.Emit("snapshot", null);
                     if (win && !up) alone = alone || !Held();
                     else if (!win) alone = false;
                     else if (alone)

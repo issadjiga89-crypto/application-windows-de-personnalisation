@@ -124,6 +124,7 @@ appm.addEventListener('mousedown', (e) => {
 on('fg', (f) => { C.fg = f; info(); }); on('overlay', (v) => { openV = v; document.querySelectorAll('#stat [data-o]').forEach((b) => b.classList.toggle('on', b.dataset.o === v)); });
 on('status', (s) => { status = s; info(); render(); }); battery((b) => { bat = b; info(); render(); }); setInterval(info, 1000);
 on('dock', (m) => { model = m; setModel(m); info(); if (!drag) render(); });
+on('back', (shot) => { if (shown) G.setShot(shot); });
 on('shown', async ({ v, shot }) => {
   shown = v; if (!v) setOver(false); if (v && shot) document.documentElement.classList.remove('verre'); // fond opaque jusqu'à la première image du verre
   if (v) await G.setShot(shot); if (shown !== v) return;

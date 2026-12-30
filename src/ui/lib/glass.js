@@ -6,7 +6,7 @@ void main(){ px=uBox.xy+(aP*.5+.5)*uBox.zw; vec2 n=px/uWin*2.-1.; gl_Position=ve
 // Lentille en verre : bord biseauté qui dévie la lumière, dispersion des couleurs, dépoli et liseré.
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uBg; uniform vec2 uWin; uniform vec4 uRect; uniform float uRad,uBlur,uRef,uAb,uRim,uTint,uAlpha,uShadow,uLod,uFlat; uniform vec3 uTone; uniform float uPad;
+uniform sampler2D uBg; uniform vec2 uWin; uniform vec4 uRect; uniform float uRad,uBlur,uRef,uAb,uRim,uTint,uAlpha,uShadow,uLod,uFlat,uClear; uniform vec3 uTone; uniform float uPad;
 in vec2 px; out vec4 o;
 float sd(vec2 p){ vec2 h=uRect.zw*.5, q=abs(p-uRect.xy-h)-h+uRad; return length(max(q,0.))+min(max(q.x,q.y),0.)-uRad; }
 vec3 bg(vec2 p){ vec2 u=(p+uPad)/(uWin+2.*uPad); u.y=1.-u.y; if(uBlur<.02) return textureLod(uBg,u,0.).rgb;
@@ -17,10 +17,10 @@ void main(){
   float aa=1.-smoothstep(-.6,.6,d);
   float sh=uShadow*.42*exp(-max(d+2.,0.)*.085)*smoothstep(uPad*1.1,0.,d);
   if(d>.7){ float dy=sd(px-vec2(0.,5.)); sh=uShadow*.4*exp(-max(dy,0.)*.1)*(1.-smoothstep(20.,38.,d)); o=vec4(0.,0.,0.,sh)*uAlpha; return; }
-  float bz=min(min(uRect.z,uRect.w)*.5,26.), h=clamp(1.+d/bz,0.,1.); float bend=(1.-sqrt(max(0.,1.-h*h)))*uRef*(1.-uFlat);
+  float bz=min(min(uRect.z,uRect.w)*.5,mix(26.,34.,uClear)), h=clamp(1.+d/bz,0.,1.); float bend=(1.-sqrt(max(0.,1.-h*h)))*uRef*(1.-uFlat);
   vec2 off=-n*bend*bz*2.1; vec3 c;
   if(uAb>.01&&bend>.02) c=vec3(bg(px+off*(1.+uAb*.34)).r,bg(px+off).g,bg(px+off*(1.-uAb*.34)).b); else c=bg(px+off);
-  float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,1.12); float gy=clamp((px.y-uRect.y)/max(uRect.w,1.),0.,1.); c=mix(c,uTone*(uTone.r>.5?mix(1.,.95,gy):mix(1.75,.7,gy)),uTint); c+=(1.-uFlat)*.035*(1.-gy)*(1.-gy);
+  float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,1.12); float gy=clamp((px.y-uRect.y)/max(uRect.w,1.),0.,1.); c=mix(c,uTone*(uTone.r>.5||uClear>.5?mix(1.,.95,gy):mix(1.75,.7,gy)),uTint); c+=(1.-uFlat)*mix(.035,.05,uClear)*(1.-gy)*(1.-gy);
   vec2 L=normalize(vec2(-.5,-.86)); float li=dot(n,L); float line=smoothstep(-1.9,-.7,d)*aa;
   c+=uRim*(1.-uFlat)*(line*(.24+.34*pow(max(li,0.),1.4)+.14*pow(max(-li,0.),2.))+.05*pow(h,3.)*(.35+.65*max(li,0.)));
   o=vec4(c*aa,aa+sh*(1.-aa))*uAlpha;
@@ -58,8 +58,9 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
   }
   /** Image de l'écran à placer derrière le verre (null = fond vivant). */
   setShot(url) {
+    const n = (this.shotN = (this.shotN || 0) + 1); // une image encore en chargement ne doit pas remplacer une plus récente
     if (!url) { this.shot = null; this.dirty = true; return Promise.resolve(); }
-    return new Promise((r) => { const i = new Image(); i.onload = () => { this.shot = i; this.shotNew = true; this.dirty = true; r(); }; i.onerror = () => { this.shot = null; r(); }; i.src = url; });
+    return new Promise((r) => { const i = new Image(); i.onload = () => { if (n !== this.shotN) return r(); this.shot = i; this.shotNew = true; this.dirty = true; r(); }; i.onerror = () => { if (n === this.shotN) { this.shot = null; this.dirty = true; } r(); }; i.src = url; });
   }
   /** Redessine plusieurs fois après une ouverture, quelle que soit la vitesse de la machine. */
   settle() { this.kick(500); for (const t of [120, 350, 800, 1600]) setTimeout(() => { this.dirty = true; }, t); }
@@ -68,17 +69,17 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     requestAnimationFrame(this.loop);
     const s = this.scene; if (!this.gl || !s || !this.on) return;
     const w = s.config.wallpaper, moving = now < (this.until || 0), live = !this.shot && this.wall.live && !s.hidden && w.speed > 0 && !(this.cap && s.covered);
-    const fps = moving ? (this.cap ? 30 : 60) : this.cap ? (s.eco ? 1 : this.cap) : s.eco ? Math.min(12, w.fps) : w.fps;
+    const fps = moving ? (this.cap ? 30 : 60) : this.cap ? (s.eco ? Math.min(8, w.fps) : Math.min(this.cap, w.fps)) : s.eco ? Math.min(12, w.fps) : w.fps;
     if (!this.dirty && !moving && !live) return;
     if (!this.dirty && now - this.last < 1000 / fps - 3) return;
     this.last = now; this.dirty = false; this.render();
   }
-  /** Luminosité moyenne (0..1) du fond derrière la fenêtre. */
-  luma() {
+  /** Luminosité moyenne (0..1) du fond derrière la fenêtre, ou derrière une partie `r` de celle-ci. */
+  luma(r) {
     const gl = this.gl, s = this.scene; if (!gl || !s) return 0;
     if (!this.lt) { this.lt = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.lt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 32, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); this.lf = gl.createFramebuffer(); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.lf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.lt, 0); gl.viewport(0, 0, 32, 2); gl.disable(gl.BLEND);
-    this.wall.draw(s.config.wallpaper, { screen: s.screen, off: s.off, view: s.size, t: timeOf(s.clock), clock: s.clock });
+    this.wall.draw(s.config.wallpaper, { screen: s.screen, off: r ? { x: s.off.x + r.x, y: s.off.y + r.y } : s.off, view: r ? { w: r.w, h: r.h } : s.size, t: timeOf(s.clock), clock: s.clock });
     const d = new Uint8Array(256); gl.readPixels(0, 0, 32, 2, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.dirty = true;
     let v = 0; for (let i = 0; i < 256; i += 4) v += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; return v / 64 / 255;
   }
@@ -91,13 +92,13 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
       const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null;
       let a = 1; for (let n = e; n && n !== this.host; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden') return null; a *= +c.opacity; }
       if (a < 0.01) return null; const cs = getComputedStyle(e), sc = r.width / (e.offsetWidth || r.width);
-      return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, rad: Math.min((parseFloat(cs.borderTopLeftRadius) || 0) * sc, r.width / 2, r.height / 2), a, kind: e.dataset.glass };
+      return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, rad: Math.min((parseFloat(cs.borderTopLeftRadius) || 0) * sc, r.width / 2, r.height / 2), a, kind: e.dataset.glass, ink: e.closest('.enc, .bla')?.classList.contains('enc') ? 1 : 0 };
     }).filter(Boolean);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(0, 0, 0, 0); gl.disable(gl.BLEND);
     if (!els.length && !this.full) { gl.clear(gl.COLOR_BUFFER_BIT); return; }
     if (els.length) document.documentElement.classList.add('verre');
     // 1. Le fond, rendu avec une marge pour que la réfraction ait de la matière au-delà des bords
-    const pad = 40, q = (this.shot ? 1 : this.cap ? 0.5 : Math.max(0.5, s.config.wallpaper.quality)) * Math.min(dpr, 1.5), tw = Math.max(8, Math.round((W + pad * 2) * q)), th = Math.max(8, Math.round((H + pad * 2) * q));
+    const pad = 40, q = (this.shot ? 1 : this.cap ? 0.75 : Math.max(0.5, s.config.wallpaper.quality)) * Math.min(dpr, 1.5), tw = Math.max(8, Math.round((W + pad * 2) * q)), th = Math.max(8, Math.round((H + pad * 2) * q));
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
     if (tw !== this.tw || th !== this.th || this.wasShot !== !!this.shot || this.shotNew) {
       this.tw = tw; this.th = th; this.wasShot = !!this.shot; this.shotNew = false;
@@ -114,10 +115,13 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0); gl.viewport(0, 0, tw, th);
       // Seules les zones réellement vitrées sont calculées : le coût reste minime
       if (!this.full) {
+        // Widgets : chaque plaque est calculée à part, au lieu du grand rectangle qui les contient toutes
+        if (this.cap) this.zones = els.map((e) => [Math.floor((e.x - 30 + pad) * q), Math.floor((H - e.y - e.h - 30 + pad) * q), Math.ceil((e.w + 60) * q), Math.ceil((e.h + 60) * q)]);
         let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (const e of els) { x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.w); y1 = Math.max(y1, e.y + e.h); }
         gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor((x0 - 30 + pad) * q), Math.floor((H - y1 - 30 + pad) * q), Math.ceil((x1 - x0 + 60) * q), Math.ceil((y1 - y0 + 60) * q));
       }
-      this.wall.draw(s.config.wallpaper, { screen: m.screen, off: { x: m.off.x - pad * rx, y: m.off.y - pad * ry }, view: { w: m.view.w + 2 * pad * rx, h: m.view.h + 2 * pad * ry }, t: timeOf(s.clock), clock: s.clock });
+      const at = { screen: m.screen, off: { x: m.off.x - pad * rx, y: m.off.y - pad * ry }, view: { w: m.view.w + 2 * pad * rx, h: m.view.h + 2 * pad * ry }, t: timeOf(s.clock), clock: s.clock };
+      if (this.cap && this.zones && this.zones.length < 14) for (const z of this.zones) { gl.scissor(...z); this.wall.draw(s.config.wallpaper, at); } else this.wall.draw(s.config.wallpaper, at);
       gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.generateMipmap(gl.TEXTURE_2D);
     }
@@ -126,15 +130,20 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     // 2. Les plaques de verre
     const { p, u } = this.g, light = k.tone === 'light' || (k.tone === 'auto' && !s.dark);
     const tint = light ? 0.42 + k.tint * 0.58 : k.tint; // le texte sombre exige un verre plus laiteux
+    const tone = light ? [0.985, 0.99, 1] : s.tone ? s.tone : k.tone === 'blue' ? [0.035, 0.1, 0.23] : [0.035, 0.035, 0.05];
     gl.useProgram(p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...(light ? [0.985, 0.99, 1] : s.tone ? s.tone : k.tone === 'blue' ? [0.035, 0.1, 0.23] : [0.035, 0.035, 0.05]));
+    gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...tone);
     gl.uniform1f(u.uLod, 5.2 + Math.log2(q)); gl.uniform1f(u.uAb, k.aberration);
     for (const e of els) {
-      const veil = e.kind === 'veil', bar = e.kind === 'bar', small = e.kind === 'soft', ex = veil || bar ? 0 : 40;
+      const clear = e.kind === 'clair', pan = e.kind === 'pan', veil = e.kind === 'veil', bar = e.kind === 'bar', small = e.kind === 'soft' || pan, ex = veil || bar ? 0 : 40;
       gl.uniform4f(u.uBox, e.x - ex, e.y - ex, e.w + 2 * ex, e.h + 2 * ex); gl.uniform4f(u.uRect, e.x, e.y, e.w, e.h); gl.uniform1f(u.uRad, veil || bar ? 0 : e.rad);
       gl.uniform1f(u.uBlur, veil ? 0.95 : small ? Math.max(0.62, k.blur) : k.blur); gl.uniform1f(u.uRef, k.refraction * 1.25); gl.uniform1f(u.uRim, k.rim); gl.uniform1f(u.uFlat, veil || bar ? 1 : 0);
       gl.uniform1f(u.uTint, veil ? 0.38 : small ? Math.min(0.92, tint + 0.24) : tint); gl.uniform1f(u.uAlpha, e.a); gl.uniform1f(u.uShadow, veil || bar ? 0 : k.shadow);
+      if (pan) gl.uniform1f(u.uTint, 0.84); gl.uniform1f(u.uClear, clear ? 1 : 0);
+      // Verre clair : presque pas de teinte ni de flou, tout se joue sur les bords. Le voile suit la couleur du texte.
+      if (clear) { const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.26 : 0.07) + k.blur * 0.12); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, s.tone ? 0.26 : (e.ink ? 0.2 : 0.13) + photo * 0.1); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17]))); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (clear) { gl.uniform1f(u.uAb, k.aberration); gl.uniform3f(u.uTone, ...tone); }
     }
   }
 }

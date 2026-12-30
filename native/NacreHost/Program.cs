@@ -17,8 +17,7 @@ static class Program
     static readonly object OutLock = new object();
     public static Control Ui;
     static readonly BlockingCollection<Action> Slow = new BlockingCollection<Action>();
-    // Les ordres donnés aux fenêtres ont leur propre file : une application bloquée ne fige ni le reste ni la barre des tâches.
-    static readonly BlockingCollection<Action> WinQ = new BlockingCollection<Action>();
+    // Chaque ordre donné à une fenêtre a son propre fil : une application bloquée ne retarde ni les autres ni la barre des tâches.
     static readonly Dictionary<string, Func<D, object>> Win = new Dictionary<string, Func<D, object>>();
     static readonly Dictionary<string, Func<D, object>> Fast = new Dictionary<string, Func<D, object>>();
     static readonly Dictionary<string, Func<D, object>> Bg = new Dictionary<string, Func<D, object>>();
@@ -35,10 +34,9 @@ static class Program
 
         Ui = new Control(); Ui.CreateControl(); var _ = Ui.Handle;
         Register();
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 4; i++)
         {
-            var q = i < 4 ? Slow : WinQ;
-            var t = new Thread(() => { foreach (var a in q.GetConsumingEnumerable()) a(); }) { IsBackground = true };
+            var t = new Thread(() => { foreach (var a in Slow.GetConsumingEnumerable()) a(); }) { IsBackground = true };
             t.SetApartmentState(ApartmentState.STA); t.Start();
         }
         var reader = new Thread(() =>
@@ -80,7 +78,7 @@ static class Program
             catch (Exception e) { Send(new D { ["id"] = id, ["e"] = e.Message }); }
         }
         if (Fast.TryGetValue(m, out var ff)) Ui.BeginInvoke((Action)(() => Run(ff)));
-        else if (Win.TryGetValue(m, out var wf)) WinQ.Add(() => { Run(wf); Wins.Refresh(); });
+        else if (Win.TryGetValue(m, out var wf)) new Thread(() => { Run(wf); Wins.Refresh(); }) { IsBackground = true }.Start();
         else if (Bg.TryGetValue(m, out var bf)) Slow.Add(() => Run(bf));
         else Send(new D { ["id"] = id, ["e"] = "commande inconnue: " + m });
     }
@@ -100,7 +98,9 @@ static class Program
         Fast["foreground"] = a => Wins.Foreground();
         Win["activate"] = a => Wins.Activate(H(a));
         Win["minimize"] = a => { Wins.Guard(H(a)); return Wins.Minimize(H(a), B(a, "quiet")); };
-        Win["restore"] = a => Wins.RestoreWin(H(a), B(a, "quiet"));
+        Win["show"] = a => Wins.Show(H(a), B(a, "quiet"));
+        Win["look"] = a => Wins.Look((System.Collections.IEnumerable)a["hwnds"]);
+        Bg["behind"] = a => Desktop.Behind(H(a), I(a, "x"), I(a, "y"), I(a, "w"), I(a, "h"), a.TryGetValue("last", out var l) && l != null ? (long)Convert.ToDouble(l) : 0);
         Win["toggleMax"] = a => { var h = H(a); Wins.Guard(h); N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3); return true; };
         Fast["allowed"] = a => { Wins.Guard(H(a)); return true; };
         Win["keysTo"] = a => Wins.KeysTo(H(a), S(a, "combo"));

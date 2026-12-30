@@ -178,10 +178,16 @@ static class Wins
                           && (N.GetWindowLongPtr(h, -16).ToInt64() & 0xC00000) != 0xC00000 && !(N.IsZoomed(h) && (N.GetWindowLongPtr(h, -16).ToInt64() & 0x40000) != 0);
         // Boutons système : zone réelle communiquée par le gestionnaire de fenêtres
         long style = N.GetWindowLongPtr(h, -16).ToInt64();
-        if (!desktop && !N.IsIconic(h) && (style & 0xC00000) == 0xC00000 && N.DwmGetWindowAttribute(h, 5, out N.RECT cb, 16) == 0 && cb.W > 30 && cb.H > 8)
+        if (!desktop && !N.IsIconic(h) && (style & 0x80000) != 0 && (style & 0x30000) != 0)
         {
-            N.GetWindowRect(h, out var wr);
-            var c = new N.RECT { L = wr.L + cb.L, T = Math.Max(wr.T + cb.T, fr.T), R = Math.Min(wr.L + cb.R, fr.R), B = wr.T + cb.B };
+            N.GetWindowRect(h, out var wr); N.RECT c;
+            if (N.DwmGetWindowAttribute(h, 5, out N.RECT cb, 16) == 0 && cb.W > 30 && cb.H > 8) c = new N.RECT { L = wr.L + cb.L, T = Math.Max(wr.T + cb.T, fr.T), R = Math.Min(wr.L + cb.R, fr.R), B = wr.T + cb.B };
+            else
+            {
+                // Chrome, Discord et d'autres dessinent leur barre eux-mêmes : trois boutons de taille standard, en haut à droite
+                double z = 1; try { z = N.GetDpiForWindow(h) / 96.0; } catch { } if (z < 1) z = 1;
+                c = new N.RECT { L = fr.R - (int)(138 * z), T = fr.T + 1, R = fr.R - 1, B = fr.T + (int)(30 * z) };
+            }
             var dc = N.GetDC(IntPtr.Zero);
             uint px = N.GetPixel(dc, c.L - 6, c.T + c.H / 2);
             N.ReleaseDC(IntPtr.Zero, dc);
@@ -199,33 +205,62 @@ static class Wins
         return mi;
     }
 
-    /// Rouvre une fenêtre réduite et vérifie le résultat. On n'attend jamais la fenêtre elle-même :
-    /// si elle ne répond pas, le moteur, lui, doit continuer.
-    static bool Unminimize(IntPtr h)
+    /// Demande la réouverture et attend le résultat. Sur un PC chargé, une application peut mettre plusieurs secondes
+    /// à relire sa mémoire : on patiente, en essayant tour à tour les trois chemins que Windows accepte.
+    static bool Unminimize(IntPtr h, int ms = 6000)
     {
         if (!N.IsIconic(h)) return true;
-        N.ShowWindowAsync(h, 9); if (!N.Answers(h)) return !N.IsIconic(h); // bloquée : l'ordre est en attente, elle s'ouvrira dès qu'elle répondra
-        for (int i = 0; i < 25; i++) { if (!N.IsIconic(h)) return true; System.Threading.Thread.Sleep(20); }
-        N.PostMessage(h, 0x0112, (IntPtr)0xF120, IntPtr.Zero);          // demande de restauration classique
-        N.SwitchToThisWindow(h, true);                                   // même chemin qu'Alt + Tab, valable pour une application administrateur
-        for (int i = 0; i < 25; i++) { if (!N.IsIconic(h)) return true; System.Threading.Thread.Sleep(20); }
-        return false;
+        N.ShowWindowAsync(h, 9);
+        for (int t = 0; t < ms; t += 25)
+        {
+            if (!N.IsIconic(h)) return true;
+            if (t == 700) new System.Threading.Thread(() => N.SwitchToThisWindow(h, true)) { IsBackground = true }.Start(); // même chemin qu'Alt + Tab
+            if (t == 2000) N.PostMessage(h, 0x0112, (IntPtr)0xF120, IntPtr.Zero);                                              // demande classique
+            System.Threading.Thread.Sleep(25);
+        }
+        return !N.IsIconic(h);
     }
-    public static bool Activate(IntPtr h)
+    /// Met la fenêtre (ou la boîte de dialogue qui la bloque) devant les autres.
+    static bool Front(IntPtr h)
     {
-        if (!N.IsWindow(h)) return false;
-        if (!Unminimize(h)) throw new Exception(N.Answers(h) ? "reduite" : "bloquee");
-        if (!N.Answers(h)) throw new Exception("bloquee");
+        var pop = N.GetLastActivePopup(h); if (pop != IntPtr.Zero && pop != h && N.IsWindowVisible(pop)) h = pop;
+        if (N.GetForegroundWindow() == h) return true;
         // Windows n'accorde le premier plan qu'au programme ayant reçu la dernière action : on en émet une, neutre.
         Input.Nudge();
         if (N.SetForegroundWindow(h) && N.GetForegroundWindow() == h) return true;
-        // Windows refuse parfois de donner le focus : on se rattache brièvement au fil actif, sauf s'il est bloqué.
-        var fgw = N.GetForegroundWindow(); if (fgw != IntPtr.Zero && !N.Answers(fgw)) { N.SwitchToThisWindow(h, true); return true; }
+        var fgw = N.GetForegroundWindow(); if ((fgw != IntPtr.Zero && !N.Answers(fgw)) || !N.Answers(h)) { new System.Threading.Thread(() => N.SwitchToThisWindow(h, true)) { IsBackground = true }.Start(); System.Threading.Thread.Sleep(80); return N.GetForegroundWindow() == h; }
         uint me = N.GetCurrentThreadId(), other = N.GetWindowThreadProcessId(fgw, out _);
         N.AttachThreadInput(me, other, true);
         N.BringWindowToTop(h); N.SetForegroundWindow(h);
         N.AttachThreadInput(me, other, false);
-        return true;
+        if (N.GetForegroundWindow() == h) return true;
+        // Dernier recours : au moins visible au-dessus des autres, même sans le clavier
+        N.SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x4053); N.SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x4053);
+        return false;
+    }
+    /// Une fenêtre rouverte hors de tout écran (écran débranché, mauvaise position gardée) est ramenée.
+    static void OnScreen(IntPtr h)
+    {
+        if (N.IsZoomed(h) || N.IsIconic(h)) return; var f = Frame(h); var r = new Rectangle(f.L, f.T, Math.Max(1, f.W), Math.Max(1, f.H));
+        foreach (var sc in Screen.AllScreens) { var i = Rectangle.Intersect(r, sc.WorkingArea); if (i.Width >= Math.Min(90, r.Width) && i.Height >= Math.Min(40, r.Height)) return; }
+        var w = Screen.PrimaryScreen.WorkingArea; N.SetWindowPos(h, IntPtr.Zero, w.Left + Math.Max(0, (w.Width - f.W) / 2), w.Top + Math.Max(0, (w.Height - f.H) / 2), 0, 0, 0x4055);
+    }
+    /// Affiche une fenêtre et dit ce qui s'est réellement passé.
+    public static D Show(IntPtr h, bool quiet)
+    {
+        if (!N.IsWindow(h)) return new D { ["ok"] = false, ["why"] = "fermee" };
+        if (N.IsIconic(h)) { bool up = false; Quiet(quiet, () => up = Unminimize(h, 900)); if (!up) up = Unminimize(h); if (!up) return new D { ["ok"] = false, ["why"] = N.Answers(h) ? "reduite" : "bloquee" }; }
+        if (!N.IsWindowVisible(h)) N.ShowWindowAsync(h, 5);
+        OnScreen(h); bool front = false; for (int i = 0; i < 4 && !(front = Front(h)); i++) System.Threading.Thread.Sleep(70);
+        return new D { ["ok"] = true, ["front"] = front };
+    }
+    public static bool Activate(IntPtr h) { var r = Show(h, false); if (!(bool)r["ok"]) throw new Exception((string)r["why"]); return true; }
+    /// État du moment, lu directement : la liste envoyée par événements peut avoir un léger retard.
+    public static object Look(System.Collections.IEnumerable l)
+    {
+        var o = new List<D>(); var f = N.GetForegroundWindow(); if (ignored.Contains(f.ToInt64())) f = lastFg;
+        foreach (var x in l) { var h = new IntPtr(Convert.ToInt64(x)); bool on = N.IsWindow(h); o.Add(new D { ["hwnd"] = h.ToInt64(), ["on"] = on, ["min"] = on && N.IsIconic(h), ["fg"] = h == f, ["shown"] = on && IsApp(h) }); }
+        return o;
     }
     /// Après un ordre donné par Nacre, la liste est relue tout de suite, sans attendre un événement de Windows.
     public static void Refresh() { Program.Ui.BeginInvoke((Action)(() => { listTimer.Stop(); listTimer.Start(); })); }
@@ -233,7 +268,7 @@ static class Wins
     public static int RestoreAll()
     {
         var l = new List<IntPtr>(); N.EnumWindows((h, p) => { if (IsApp(h) && N.IsIconic(h)) l.Add(h); return true; }, IntPtr.Zero);
-        int n = 0; foreach (var h in l) if (Unminimize(h)) n++; return n;
+        int n = 0; foreach (var h in l) N.ShowWindowAsync(h, 9); foreach (var h in l) if (Unminimize(h, 2500)) n++; return n;
     }
 
     static int elevated = -1;
@@ -291,7 +326,6 @@ static class Wins
         finally { if (had) { ai.iMinAnimate = 1; N.SystemParametersInfo(0x49, 8, ref ai, 0); } }
     }
     public static bool Minimize(IntPtr h, bool quiet) { Quiet(quiet, () => { N.ShowWindowAsync(h, 6); for (int i = 0; i < 20 && !N.IsIconic(h); i++) System.Threading.Thread.Sleep(15); }); return N.IsIconic(h); }
-    public static bool RestoreWin(IntPtr h, bool quiet) { Quiet(quiet, () => Unminimize(h)); return Activate(h); }
 
     public static bool Snap(IntPtr h, string zone, int gap)
     {

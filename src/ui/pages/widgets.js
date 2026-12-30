@@ -1,18 +1,19 @@
 import { $, api, on, start, store } from '../lib/page.js';
 import { SIZES, byType, draw, loadPro } from '../lib/widgets.js';
 import { battery } from '../lib/status.js';
+import { icon, esc } from '../lib/icons.js';
 const wl = $('#wl'), gx = $('#gx'), gy = $('#gy'); let G = null, items = await api('widgets'), media = null, timer = null, bat = null, over = false, drag = null, edit = null, ready = false; const els = new Map(), feeds = new Map();
-const { glass } = await start({ cap: 4, scene: () => { if (ready) sync(); } }); G = glass; await loadPro(store.boot); let pro = store.boot.pro ? store.boot.pro.ok : false; on('pro', (v) => { pro = v.ok; feeds.clear(); paint(); }); { const b = await api('capsule-boot'); media = b.media; timer = b.timer; }
+const { glass } = await start({ cap: 15, scene: () => { if (ready) sync(); } }); G = glass; await loadPro(store.boot); let pro = store.boot.pro ? store.boot.pro.ok : false; on('pro', (v) => { pro = v.ok; feeds.clear(); paint(); }); { const b = await api('capsule-boot'); media = b.media; timer = b.timer; }
 // Les données arrivent en différé : on affiche ce qu'on a, puis on complète
 const AGE = { sys: 2500, weather: 300000, fx: 1800000, crypto: 120000 };
 function get(kind, arg) { const k = kind + ':' + (arg || ''), f = feeds.get(k), hidden = store.scene.covered || store.scene.hidden; if (!f || (!f.busy && !hidden && Date.now() - f.at > (f.v && f.v.err ? 60000 : AGE[kind] || 300000))) { const n = { v: f && f.v, at: Date.now(), busy: true }; feeds.set(k, n); api('feed', { kind, arg }).then((v) => { n.v = v; }).catch(() => {}).finally(() => { n.busy = false; paint(); }); } return (feeds.get(k) || {}).v; }
 const F = () => ({ now: new Date(), media, timer, bat, get, pro });
 function sync() {
   const st = store.scene.config.widgets.style, keep = new Set(items.map((i) => i.id)); for (const [k, e] of els) if (!keep.has(k)) { e.remove(); els.delete(k); }
-  for (const it of items) { let e = els.get(it.id); if (!e) { e = document.createElement('div'); e.dataset.id = it.id; els.set(it.id, e); wl.append(e); } if (e !== (drag && drag.e)) { const [w, h] = SIZES[it.size] || SIZES.s; e.style.left = Math.max(0, Math.min(innerWidth - w, it.x)) + 'px'; e.style.top = Math.max(0, Math.min(innerHeight - h, it.y)) + 'px'; } const nu = byType(it.type)?.bare; e.className = `wd ${it.size} ${nu ? 'nu' : st === 'glass' ? '' : st}`; if (st === 'glass' && !nu) e.dataset.glass = 'soft'; else delete e.dataset.glass; }
+  for (const it of items) { let e = els.get(it.id); if (!e) { e = document.createElement('div'); e.dataset.id = it.id; els.set(it.id, e); wl.append(e); } if (e !== (drag && drag.e)) { const [w, h] = SIZES[it.size] || SIZES.s; e.style.left = Math.max(0, Math.min(innerWidth - w, it.x)) + 'px'; e.style.top = Math.max(0, Math.min(innerHeight - h, it.y)) + 'px'; } const nu = byType(it.type)?.bare; const sombre = e.classList.contains('enc'), clair = nu || st === 'glass'; e.className = `wd ${it.size} ${nu ? 'nu' : st === 'glass' ? 'cl' : st === 'tint' ? '' : st}${clair && sombre ? ' enc' : ''}`; if (!nu && st === 'glass') e.dataset.glass = 'clair'; else if (!nu && st === 'tint') e.dataset.glass = 'soft'; else delete e.dataset.glass; }
   paint(); G.settle();
 }
-function paint() { if (store.scene.covered || store.scene.hidden) return; const f = F(); for (const it of items) { const e = els.get(it.id); if (!e || e.contains(document.activeElement)) continue; const h = draw(it, f, edit === it.id); if (e.h === h) continue; const l = e.querySelector('.w-list'), y = l && l.scrollTop; e.h = h; e.innerHTML = h; if (y) { const n = e.querySelector('.w-list'); if (n) n.scrollTop = y; } } }
+function paint() { if (store.scene.covered || store.scene.hidden) return; const f = F(); for (const it of items) { const e = els.get(it.id); if (!e || e.contains(document.activeElement)) continue; const h = draw(it, f, edit === it.id); if (e.h === h) continue; const l = e.querySelector('.w-list'), y = l && l.scrollTop; e.h = h; e.innerHTML = h; if (byType(it.type)?.bare && ready) requestAnimationFrame(teinte); if (y) { const n = e.querySelector('.w-list'); if (n) n.scrollTop = y; } } }
 const of = (t) => { const e = t.closest && t.closest('.wd'); return e && items.find((i) => i.id === e.dataset.id); }, save = (it, data, quiet) => { it.data = { ...it.data, ...data }; api('widget-set', { id: it.id, patch: { data }, quiet }); paint(); };
 // Le reste du bureau laisse passer la souris jusqu'aux icônes de Windows
 function hover(v) { if (v !== over) { over = v; api('widgets-mouse', v); } }
@@ -50,7 +51,34 @@ wl.addEventListener('contextmenu', (e) => {
   api('menu', { x: e.clientX, y: e.clientY, items: [...(c.sizes.length > 1 ? [...c.sizes.map((s) => ({ t: SIZES[s][2], check: it.size === s, call: S({ size: s }) })), 0] : []), ...(c.setup ? [{ t: 'Configurer…', call: ['widget-edit', it.id] }] : []), ...(c.menu || []).map(([t, call]) => ({ t, call: [call, it.id] })), ...(it.type === 'photo' ? [{ t: 'Changer l’image…', call: ['widget-photo', it.id] }] : []), ...(it.type === 'eau' ? [{ t: 'Remettre à zéro', call: S({ data: { n: 0 } }) }] : []), ...(done ? [{ t: 'Effacer les tâches faites', call: S({ data: { l: it.data.l.filter((x) => !x.ok) } }) }] : []), { t: 'Ajouter des widgets…', act: ['widgets'] }, 0, { t: 'Retirer du bureau', call: ['widget-del', it.id] }] });
 });
 on('widgets', (l) => { items = l; sync(); }); on('widget-edit', (id) => { edit = id; paint(); }); on('media', (m) => { media = m; paint(); }); on('timer', (t) => { timer = t; paint(); }); battery((b) => { bat = b; paint(); });
-// Sans cadre, le texte prend la couleur la plus lisible sur le fond
-const teinte = () => { if (G && !store.scene.hidden && items.some((i) => byType(i.type)?.bare)) document.body.classList.toggle('clair', G.luma() > 0.6); };
-on('config', () => setTimeout(teinte, 900)); setTimeout(teinte, 700); setInterval(teinte, 20000);
+// Verre clair : chaque widget choisit un texte blanc ou foncé selon le fond qui passe derrière lui
+function teinte() {
+  if (!G || store.scene.hidden || store.scene.covered) return; const st = store.scene.config.widgets.style; let ch = false;
+  for (const it of items) { const e = els.get(it.id); if (!e || !(byType(it.type)?.bare || st === 'glass')) continue; const [w, h] = SIZES[it.size], v = G.luma({ x: parseFloat(e.style.left), y: parseFloat(e.style.top), w, h }), was = e.classList.contains('enc'), on = v > (was ? 0.5 : 0.57); if (on !== was) { e.classList.toggle('enc', on); ch = true; }
+    // Sans cadre, chaque pastille choisit pour elle-même
+    for (const p of e.querySelectorAll('.nu-s, .nu-d button')) { const b = p.getBoundingClientRect(), o = p.classList.contains('enc'), q = G.luma({ x: b.x, y: b.y, w: b.width, h: b.height }) > (o ? 0.5 : 0.57); if (q !== o || !p.classList.contains('bla') === !q) { p.classList.toggle('enc', q); p.classList.toggle('bla', !q); ch = true; } } }
+  if (ch) G.settle();
+}
+const bientot = () => { for (const t of [80, 700, 1800]) setTimeout(teinte, t); }; on('config', bientot); on('scene', bientot); bientot(); setInterval(teinte, 6000);
+
+// ── Recherche directement dans la barre du widget Accueil ──
+let hits = [], pick = 0, turn = 0, box = null;
+const pic = (r) => (r.icon ? `<img src="${esc(r.icon)}" alt="">` : r.glyph ? icon(r.glyph, 19) : esc((r.title || '?')[0].toUpperCase()));
+function shut(i) { turn++; hits = []; if (box) { box.remove(); box = null; } for (const e of els.values()) e.style.zIndex = ''; if (i) { i.value = ''; i.blur(); api('widgets-type', false); } G.settle(); }
+function list(i) {
+  const e = i.closest('.wd'), q = i.value.trim(); if (!hits.length && !q) { if (box) { box.remove(); box = null; G.settle(); } return; }
+  if (!box) { box = document.createElement('div'); box.className = 'nu-r'; box.dataset.glass = 'pan'; i.closest('.nu-s').after(box); e.style.zIndex = 60; G.kick(400); }
+  const r = i.closest('.nu-s').getBoundingClientRect(), bas = innerHeight - 96 - r.bottom, haut = bas < 210 && r.top > bas + 90; box.classList.toggle('haut', haut); box.style.maxHeight = Math.max(150, Math.min(372, haut ? r.top - 50 : bas)) + 'px';
+  box.innerHTML = hits.map((x, k) => `<button class="${k === pick ? 'sel' : ''}" data-hit="${k}"><i>${pic(x)}</i><span><b>${esc(x.title)}</b><small>${esc(x.sub || '')}</small></span></button>`).join('') || '<p>Aucun résultat</p>'; box.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); G.settle();
+}
+async function find(i) {
+  const k = ++turn, q = i.value, a = q.trim() ? (await api('search', q)) || [] : []; if (k !== turn) return; hits = a.slice(0, 8); pick = 0; list(i); if (q.trim().length < 2) return;
+  await new Promise((r) => setTimeout(r, 130)); if (k !== turn) return; const f = await api('files', q); if (k !== turn || !f || !f.length) return; const w = hits.findIndex((x) => x.group === 'Web'); hits.splice(w < 0 ? hits.length : w, 0, ...f.slice(0, 4)); list(i);
+}
+const lance = (i, k) => { const x = hits[k]; shut(i); if (x) api('open-result', x); };
+wl.addEventListener('input', (e) => { if ('find' in e.target.dataset) find(e.target); });
+wl.addEventListener('keydown', (e) => { const i = e.target; if (!i.dataset || !('find' in i.dataset)) return; const m = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (m && hits.length) { e.preventDefault(); pick = (pick + m + hits.length) % hits.length; list(i); } if (e.key === 'Enter' && hits.length) { e.preventDefault(); lance(i, pick); } if (e.key === 'Escape') { e.stopPropagation(); shut(i); } });
+// Le résultat est choisi à l'appui, avant que la barre ne perde le clavier
+wl.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-hit]'); if (b && !e.button) { e.preventDefault(); e.stopImmediatePropagation(); lance(b.closest('.wd').querySelector('[data-find]'), +b.dataset.hit); } }, true);
+document.addEventListener('focusout', (e) => { if (e.target.dataset && 'find' in e.target.dataset) setTimeout(() => { if (document.activeElement !== e.target) { e.target.value = ''; shut(); } }, 60); });
 ready = true; setInterval(paint, 1000); sync();

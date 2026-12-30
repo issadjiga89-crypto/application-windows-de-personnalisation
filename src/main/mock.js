@@ -36,7 +36,9 @@ module.exports = (host) => {
       case 'outputs': return [{ id: '1', name: 'Haut-parleurs (Realtek)', on: true }, { id: '2', name: 'Casque Bluetooth', on: false }];
       case 'files': return a.q.length > 1 ? [{ name: a.q + ' - notes.docx', path: 'C:\\Users\\Moi\\Documents\\' + a.q + ' - notes.docx', type: '.docx' }] : [];
       case 'trash': return { count: 3, size: 1024 };
-      case 'minimize': case 'restore': wins = wins.map((w) => (w.hwnd === a.hwnd ? { ...w, min: m === 'minimize' } : w)); host.emit('windows', wins); return true;
+      case 'look': return a.hwnds.map((h) => { const w = wins.find((x) => x.hwnd === h); return { hwnd: h, on: !!w, min: !!w && w.min, fg: !!w && h === wins[2]?.hwnd, shown: !!w }; });
+      case 'behind': return { no: true };
+      case 'minimize': case 'show': wins = wins.map((w) => (w.hwnd === a.hwnd ? { ...w, min: m === 'minimize' } : w)); host.emit('windows', wins); return true;
       case 'close': wins = wins.filter((w) => w.hwnd !== a.hwnd); host.emit('windows', wins); return true;
       case 'icon': case 'capwin': {
         const d = process.env.NACRE_FIXTURES, fs = require('fs'); if (!d) return null;

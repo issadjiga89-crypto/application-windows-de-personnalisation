@@ -34,6 +34,10 @@ static class N
     public static bool Answers(IntPtr h) => !IsHungAppWindow(h) && (Probe(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 400, out _) != IntPtr.Zero || Marshal.GetLastWin32Error() == 5);
     [DllImport("user32")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+    [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32")] public static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a);
+    [DllImport("dwmapi")] public static extern int DwmFlush();
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);

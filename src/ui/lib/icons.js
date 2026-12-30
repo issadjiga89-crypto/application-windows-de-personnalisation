@@ -1,4 +1,5 @@
 const P = {
+  up: '<path d="M12 19V5.500M6.500 11 12 5.500 17.500 11"/>', down: '<path d="M12 5v13.500M6.500 13 12 18.500 17.500 13"/>',
   start: '<rect x="4" y="4" width="7" height="7" rx="2.2" fill="currentColor"/><rect x="13" y="4" width="7" height="7" rx="2.2" fill="currentColor"/><rect x="4" y="13" width="7" height="7" rx="2.2" fill="currentColor"/><rect x="13" y="13" width="7" height="7" rx="2.2" fill="currentColor"/>',
   widgets: '<rect x="3.500" y="3.500" width="7.500" height="10" rx="2.200"/><rect x="13" y="3.500" width="7.500" height="5.500" rx="2"/><rect x="13" y="11" width="7.500" height="9.500" rx="2.200"/><rect x="3.500" y="15.500" width="7.500" height="5" rx="2"/>',
   timer: '<circle cx="12" cy="13.500" r="7.200"/><path d="M12 9.500v4l2.500 1.800M9.500 3.500h5M12 3.500v2.800M18 6.800l1.300 1.300"/>', download: '<path d="M12 4v10.500M7.500 10.500 12 15l4.500-4.500M5 19.500h14"/>',

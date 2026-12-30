@@ -186,7 +186,7 @@ async function apply() {
   if (!alive(W.hud)) { W.hud = make('hud', 'hud.html', { focusable: false }); top(W.hud); W.hud.setIgnoreMouseEvents(true); }
   if (cf.windows.genie && !alive(W.fx)) { W.fx = make('fx', 'fx.html', { focusable: false }); top(W.fx); W.fx.setIgnoreMouseEvents(true); }
   if (!cf.windows.genie) destroy('fx');
-  if (cf.windows.lights && !alive(W.lights)) { W.lights = make('lights', 'lights.html', { focusable: false, width: 140, height: 32 }); top(W.lights); }
+  if (cf.windows.lights && !alive(W.lights)) { W.lights = make('lights', 'lights.html', { focusable: false, width: 140, height: 32 }); top(W.lights); W.lights.webContents.on('did-finish-load', () => setTimeout(placeLights, 60)); }
   if (!cf.windows.lights) destroy('lights');
   if (cf.capsule.on && !alive(W.capsule)) { W.capsule = make('capsule', 'capsule.html', { focusable: false }); top(W.capsule); W.capsule.setIgnoreMouseEvents(true, { forward: true }); W.capsule.once('ready-to-show', () => { showInactive(W.capsule); syncCapsule(true); }); }
   if (!cf.capsule.on) destroy('capsule');
@@ -369,28 +369,36 @@ function launch(a) {
 }
 async function clickItem(key, modifiers) {
   const it = model.items.find((i) => i.key === key); if (!it) return;
-  const ws = it.windows;
-  if (!ws.length || (modifiers && modifiers.newWindow)) return launch(it);
-  const act = ws.findIndex((w) => fg && w.hwnd === fg.hwnd);
-  if (act >= 0 && !ws[act].min) {
-    if (ws.length > 1) { const s = [...ws].sort((a, b) => a.hwnd - b.hwnd); return activate(s[(s.findIndex((w) => w.hwnd === fg.hwnd) + 1) % s.length]); }
-    return minimize(ws[act].hwnd);
+  if (!it.windows.length || (modifiers && modifiers.newWindow)) return launch(it);
+  // La liste reçue par événements peut dater d'un instant : on demande à Windows l'état exact avant de décider
+  const st = await native.try('look', { hwnds: it.windows.map((w) => w.hwnd) }, 1500), at = (h) => Array.isArray(st) && st.find((x) => x.hwnd === h);
+  const ws = it.windows.map((w) => ({ ...w, ...(at(w.hwnd) ? { min: at(w.hwnd).min, on: at(w.hwnd).on, fg: at(w.hwnd).fg } : { on: true, fg: !!fg && w.hwnd === fg.hwnd }) })).filter((w) => w.on);
+  if (!ws.length) return launch(it);
+  const act = ws.find((w) => w.fg && !w.min);
+  if (act) {
+    if (ws.length > 1) { const l = [...ws].sort((a, b) => a.hwnd - b.hwnd); return activate(l[(l.indexOf(l.find((w) => w.hwnd === act.hwnd)) + 1) % l.length]); }
+    return minimize(act.hwnd);
   }
-  activate(ws.find((w) => !w.min) || ws[0]);
+  return activate(ws.find((w) => !w.min) || ws[0]);
 }
 /** Agit sur la fenêtre d'une application, et explique pourquoi si Windows l'interdit. */
 async function onTarget(m, a) {
   try { return await native.call(m, a); }
   catch (e) { if (/admin/.test(e.message)) hud({ icon: 'lock', text: 'Application protégée', sub: 'Lancée en administrateur, Windows interdit de la piloter.' }); else log(m, e.message); return null; }
 }
-const activate = (w) => (w.min ? restore(w.hwnd) : reopen('activate', w.hwnd));
-/** Rouvre une fenêtre. En cas de refus, on ne laisse jamais l'utilisateur sans solution : la barre de Windows revient. */
-async function reopen(m, h, quiet) {
-  try { return await native.call(m, { hwnd: h, quiet }, 4000); }
-  catch (e) {
-    log(m, e.message); peekTaskbar(20000);
-    hud({ icon: 'window', text: /bloquee/.test(e.message) ? 'Cette fenêtre ne répond pas' : 'Windows refuse de rouvrir la fenêtre', sub: 'Clique dessus dans la barre des tâches.' }, 4500); return null;
-  }
+const activate = (w) => (w.min ? restore(w.hwnd) : inTurn(w.hwnd, () => reopen(w.hwnd)));
+/** Les ordres donnés à une même fenêtre se suivent : réduire puis rouvrir très vite ne se croise plus. */
+const turns = new Map();
+function inTurn(h, f) { const p = (turns.get(h) || Promise.resolve()).then(f, f).catch((e) => log('fenêtre', e.message)); turns.set(h, p); p.finally(() => turns.get(h) === p && turns.delete(h)); return p; }
+/** Rouvre une fenêtre et vérifie qu'elle est vraiment là. Sinon on passe par l'application, puis par la barre de Windows. */
+async function reopen(h, quiet) {
+  let r = null; try { r = await native.call('show', { hwnd: h, quiet }, 9000); } catch (e) { r = { ok: false, why: /admin/.test(e.message) ? 'admin' : e.message }; }
+  if (r === true || (r && r.ok)) return true;
+  const w = wins.find((x) => x.hwnd === h), a = w && apps.find((x) => matches(x, w)), why = (r && r.why) || 'muette'; log('réouverture refusée', why, w ? base(w.exe) : h);
+  // Application du Microsoft Store : la relancer rouvre sa fenêtre au lieu d'en créer une autre
+  if (a && a.id && a.id.includes('!') && why !== 'fermee') { launch(a); await sleep(1600); const s = await native.try('look', { hwnds: [h] }, 1500); if (Array.isArray(s) && s[0] && s[0].on && !s[0].min) return true; }
+  if (why === 'fermee') return a ? launch(a) : null;
+  peekTaskbar(20000); hud({ icon: 'window', text: why === 'bloquee' ? 'Cette fenêtre ne répond pas' : 'Windows refuse de rouvrir la fenêtre', sub: 'Clique dessus dans la barre des tâches.' }, 4500); return null;
 }
 async function restoreAll() {
   const n = await native.try('restoreAll', {}, 20000); if (n === null) peekTaskbar(20000);
@@ -406,43 +414,43 @@ function dockTarget(h) {
 }
 const fxWait = {};
 const fxOnce = (ev, ms) => new Promise((r) => { const t = setTimeout(() => { delete fxWait[ev]; r(false); }, ms); fxWait[ev] = () => { clearTimeout(t); delete fxWait[ev]; r(true); }; });
-const canFx = () => c().enabled && c().windows.genie && alive(W.fx) && !fxBusy;
-async function minimize(h) {
+// Une animation que le PC n'arrive pas à suivre est abandonnée quelques minutes : la fenêtre passe avant l'effet
+let fxOff = 0; const canFx = () => c().enabled && c().windows.genie && alive(W.fx) && !fxBusy && Date.now() > fxOff;
+async function playFx(job, mid) {
+  const ready = fxOnce('ready', 450); send(W.fx, 'fx', { ...job, side: c().dock.position, speed: c().windows.speed }); W.fx.showInactive();
+  if (!(await ready)) { fxOff = Date.now() + 300000; W.fx.hide(); return false; }
+  if (mid) await mid(); const done = fxOnce('done', 460 / (c().windows.speed || 1) + 450); send(W.fx, 'fx-go'); if (!(await done)) fxOff = Date.now() + 300000; return true;
+}
+const minimize = (h) => inTurn(h, async () => {
   if (!native.mock && !(await onTarget('allowed', { hwnd: h }))) return;
   if (!canFx()) return native.try('minimize', { hwnd: h });
-  fxBusy = true;
+  fxBusy = true; let sent = false; const go = () => { sent = true; return native.try('minimize', { hwnd: h, quiet: true }); };
   try {
     const s = await native.try('capwin', { hwnd: h, max: 1400 }, 700);
-    if (!s) return await native.try('minimize', { hwnd: h });
-    const from = local(toDip(s.rect)); shots.set(h, { img: s.img, from }); if (shots.size > 12) shots.delete(shots.keys().next().value);
-    const ready = fxOnce('ready', 500);
-    send(W.fx, 'fx', { img: s.img, from, to: dockTarget(h), dir: 1, side: c().dock.position, speed: c().windows.speed });
-    W.fx.showInactive(); await ready;
-    await native.try('minimize', { hwnd: h, quiet: true });
-    const done = fxOnce('done', 1800); send(W.fx, 'fx-go'); await done;
+    if (s) { const from = local(toDip(s.rect)); shots.set(h, { img: s.img, from, at: Date.now() }); if (shots.size > 12) shots.delete(shots.keys().next().value); await playFx({ img: s.img, from, to: dockTarget(h), dir: 1 }, go); }
+    if (!sent) await go();
   } finally { if (alive(W.fx)) W.fx.hide(); fxBusy = false; }
-}
-async function restore(h) {
-  const s = shots.get(h);
-  if (!canFx() || !s) return reopen('restore', h);
+});
+const restore = (h) => inTurn(h, async () => {
+  const s = shots.get(h); shots.delete(h); if (!canFx() || !s) return reopen(h);
   fxBusy = true;
-  try {
-    const ready = fxOnce('ready', 500);
-    send(W.fx, 'fx', { ...s, to: dockTarget(h), dir: -1, side: c().dock.position, speed: c().windows.speed });
-    W.fx.showInactive(); await ready;
-    const done = fxOnce('done', 1800); send(W.fx, 'fx-go'); await done;
-    await reopen('restore', h, true); await sleep(70);
-  } finally { if (alive(W.fx)) W.fx.hide(); fxBusy = false; shots.delete(h); }
-}
+  try { await playFx({ img: s.img, from: s.from, to: dockTarget(h), dir: -1 }); await reopen(h, true); await sleep(50); }
+  finally { if (alive(W.fx)) W.fx.hide(); fxBusy = false; }
+});
 const local = (r) => { const b = disp().bounds; return { x: r.x - b.x, y: r.y - b.y, w: r.width, h: r.height }; };
 
 // ── Pastilles de couleur sur la fenêtre active ──
+let lit = 0;
 function placeLights() {
   if (!alive(W.lights)) return;
-  if (!fg || !fg.app || !fg.caption || fg.fullscreen || fg.min) return W.lights.hide();
-  const r = toDip(fg.caption);
-  W.lights.setBounds(r); send(W.lights, 'lights', { color: fg.captionColor, max: fg.canMax, min: fg.canMin });
+  if (!fg || !fg.app || !fg.caption || fg.fullscreen || fg.min) { lit = 0; return W.lights.hide(); }
+  lit = fg.hwnd; W.lights.setBounds(toDip(fg.caption)); send(W.lights, 'lights', { color: fg.captionColor, max: fg.canMax, min: fg.canMin });
   W.lights.showInactive(); W.lights.moveTop();
+}
+/** Le clic vise la fenêtre sous les pastilles, même si le premier plan vient de changer. */
+async function pressLight(k) {
+  const h = lit; if (!h) return; if (k === 'min') return minimize(h);
+  await onTarget(k === 'max' ? 'toggleMax' : 'close', { hwnd: h });
 }
 
 // ── Masquage intelligent : la barre et le dock décident chacun de leur côté ──
@@ -461,7 +469,28 @@ function updateCover() {
   const b = disp().bounds, bar = { x: b.x, y: b.y, width: b.width, height: barOn() ? barH() : 30 }, dock = dockZone(), was = cover.bar + ' ' + cover.dock;
   const l = wins.filter((w) => !w.min).map((w) => (fg && fg.hwnd === w.hwnd && fg.rect ? fg.rect : w.rect)).filter(Boolean).map((r) => toDip(r));
   cover.bar = l.some((r) => hits(r, bar, 3)); cover.dock = l.some((r) => hits(r, dock));
-  if (was !== cover.bar + ' ' + cover.dock) pollPointer();
+  if (was !== cover.bar + ' ' + cover.dock) { pollPointer(); for (const n of ['bar', 'dock']) follow(n); }
+}
+// ── Verre en direct : quand une fenêtre passe derrière la barre ou le dock, on relit ce qu'il y a derrière, tant que ça change ──
+const live = { bar: false, dock: false }; let liveOk = true, hold = 0;
+const behind = (n) => shown[n] && cover[n] && overlay !== 'launchpad' && c().enabled && !(fg && fg.fullscreen);
+/** Pendant ce temps, la fenêtre s'exclut des captures. Une capture d'écran demandée suspend cette exclusion. */
+const veil = (w, on) => { try { if (alive(w)) w.setContentProtection(on); } catch { /* ancien Windows */ } };
+async function follow(n) {
+  const w = W[n]; if (!alive(w) || live[n]) return;
+  if (!behind(n)) { if (shown[n] && !cover[n]) send(w, 'back', null); return; }
+  if (!liveOk || !c().glass.live) return;
+  live[n] = true; let last = 0, still = 0, miss = 0; veil(w, true); if (n === 'bar') veil(W.capsule, true); await sleep(40);
+  try {
+    while (alive(w) && W[n] === w && behind(n) && c().glass.live && !quitting) {
+      if (hold > Date.now()) { veil(w, false); veil(W.capsule, false); await sleep(Math.max(50, hold - Date.now())); veil(w, true); if (n === 'bar') veil(W.capsule, true); await sleep(60); continue; }
+      const p = toPx(w.nacreRect || w.getBounds()), x = await native.try('behind', { hwnd: hwnd(w), x: p.x, y: p.y, w: p.width, h: p.height, last }, 1200);
+      if (x && x.no) { liveOk = false; log('verre en direct indisponible sur ce Windows'); break; }
+      if (!x) { if (++miss > 3) break; await sleep(500); continue; }
+      if (x.img) { last = x.h; still = 0; if (behind(n)) send(w, 'back', x.img); } else still++;
+      await sleep(still < 5 ? 110 : still < 20 ? 240 : 450);
+    }
+  } finally { live[n] = false; veil(w, false); if (n === 'bar') veil(W.capsule, false); if (alive(w) && shown[n] && !cover[n]) send(w, 'back', null); }
 }
 const token = { bar: 0, dock: 0 };
 async function setShown(n, v) {
@@ -472,7 +501,7 @@ async function setShown(n, v) {
   if (v) { showInactive(w); if (overlay) w.moveTop(); }
   if (n === 'bar') w.setIgnoreMouseEvents(!v, { forward: true });
   send(w, 'shown', { v, over, shot });
-  if (n === 'bar') { barSeen = v; syncCapsule(); } raise();
+  if (n === 'bar') { barSeen = v; syncCapsule(); } raise(); if (v) follow(n);
 }
 /** La capsule reste toujours devant la barre, et bouge en même temps qu'elle. */
 let barSeen = true;
@@ -757,7 +786,7 @@ async function act(id, arg) {
       if (overlay !== 'control') hud({ icon: { dark: 'dark', night: 'night', focus: 'moon' }[id], text: status[id] ? t[0] : t[1] });
       return;
     }
-    case 'capture': closeOverlay(false); await sleep(200); return openUri('ms-screenclip:');
+    case 'capture': hold = Date.now() + 6000; for (const w of [W.bar, W.dock, W.capsule]) veil(w, false); closeOverlay(false); await sleep(200); return openUri('ms-screenclip:');
     case 'record': closeOverlay(true); await sleep(250); return native.try('keys', { combo: 'Win+Alt+R' });
     case 'project': closeOverlay(false); return exec('DisplaySwitch.exe', []);
     case 'notifications': seenNote = Date.now(); openOverlay('notifs'); notesOk = null; readNotes().then(pushNotes); return;
@@ -1028,7 +1057,7 @@ const api = {
   radio: async ({ kind, on }) => { const r = await native.try('radio', { kind, on }); if (r) status[kind] = r; broadcast('status', status); setTimeout(refreshNet, 2500); return r; },
   outputs: () => native.try('outputs'), 'set-output': (id) => native.try('setOutput', { id }),
   fx: (ev) => fxWait[ev] && fxWait[ev](),
-  lights: (k) => { if (fg) act({ min: 'win-min', max: 'win-max', close: 'win-close' }[k]); },
+  lights: (k) => pressLight(k),
   'pick-file': async (kind) => {
     const f = { photo: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] }], wall: [{ name: 'Images et vidéos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif', 'mp4', 'webm', 'mkv', 'mov'] }], app: [{ name: 'Applications', extensions: ['exe', 'lnk', 'bat'] }] }[kind];
     const o = { properties: [kind === 'folder' ? 'openDirectory' : 'openFile'], filters: f }, r = await (alive(W.settings) ? dialog.showOpenDialog(W.settings, o) : dialog.showOpenDialog(o)); return r.canceled ? null : r.filePaths[0];
@@ -1074,13 +1103,14 @@ app.whenReady().then(async () => {
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
   native.on('dead', () => dialog.showErrorBox('Nacre', 'Le moteur natif ne démarre pas. Vérifie que ton antivirus n’a pas bloqué NacreHost.exe, puis relance Nacre.'));
-  native.on('windows', (l) => { wins = l || []; for (const h of shots.keys()) if (!wins.some((w) => w.hwnd === h)) shots.delete(h); fitNew(); updateCover(); pushDock(); });
+  native.on('windows', (l) => { wins = l || []; for (const [h, x] of shots) { const w = wins.find((y) => y.hwnd === h); if (!w || (!w.min && Date.now() - x.at > 3000)) shots.delete(h); } fitNew(); updateCover(); pushDock(); });
   const onFg = (f) => {
     const was = fg && fg.fullscreen, cov = fg && fg.max; if (f && !(alive(W.settings) && f.hwnd === hwnd(W.settings))) fg = f; else if (f) fg = { ...f, caption: null };
     syncCapsule(); broadcast('fg', fg); if (!!was !== !!(fg && fg.fullscreen) || cov !== (fg && fg.max)) { pushScene(); for (const w of [W.bar, W.dock]) if (alive(w)) { if (fg && fg.fullscreen) setTimeout(() => fg && fg.fullscreen && alive(w) && w.hide(), 450); else showInactive(w); } raise(); }
     updateCover(); pushDock(); placeLights();
   };
   native.on('foreground', onFg);
+  native.on('snapshot', () => { hold = Date.now() + 4000; for (const w of [W.bar, W.dock, W.capsule]) veil(w, false); });
   native.on('moving', () => alive(W.lights) && W.lights.hide());
   native.on('volume', (v) => { status.volume = { v: v.v, mute: v.mute }; broadcast('status', status); if (!v.first && !overlay && c().capsule.volume && alive(W.capsule) && Date.now() - volAt > 1200) hud({ icon: v.mute ? 'mute' : 'volume', value: v.mute ? 0 : v.v }); });
   native.on('dragStart', startDrag); native.on('dragEnd', endDrag);

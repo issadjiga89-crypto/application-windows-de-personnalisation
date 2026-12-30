@@ -46,6 +46,7 @@ addEventListener('contextmenu', (e) => {
   api('ctx', { kind: e.target.closest('[data-m=logo]') ? 'winx' : 'taskbar', x: e.target.closest('button') ? r.left : e.clientX, y: innerHeight + 4 });
 });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest('[data-m]'); if (b && open === 'menu' && b.dataset.m !== lastMenu) show(b); });
+on('back', async (shot) => { if (document.body.classList.contains('away')) return; await G.setShot(shot); if (over !== !!shot) { over = !!shot; surface(); ink(); G.settle(); } });
 on('shown', async ({ v, over: o, shot }) => {
   if (v) { over = !!o; surface(); ink(); await G.setShot(shot); G.settle(); }
   document.body.classList.toggle('away', !v); G.settle(); if (!v) setTimeout(() => { if (document.body.classList.contains('away')) { over = false; surface(); G.setShot(null); ink(); } }, 380);
