@@ -1316,6 +1316,8 @@ app.whenReady().then(async () => {
     pro = await PRO.start({
       app, config: c, set: setConfig, log, broadcast, hud, open: openUri, matches, apps: () => apps, wins: () => wins, onBattery: () => powerMonitor.isOnBatteryPower(), fetch: (u, o) => require('electron').net.fetch(u, o),
       icon: async (a) => { const i = await icon(appRef(a), a.name); return i && i.t; }, widgetSet: (id, data) => api['widget-set']({ id, patch: { data } }),
+      saveFile: async (defaultPath, name, extensions) => { const r = await dialog.showSaveDialog(W.settings, { defaultPath, filters: [{ name, extensions }] }); return r.canceled ? null : r.filePath; },
+      openFile: async (name, extensions) => { const r = await dialog.showOpenDialog(W.settings, { properties: ['openFile'], filters: [{ name, extensions }] }); return r.canceled ? null : r.filePaths[0]; },
       pickFolder: async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; }
     }); Object.assign(api, pro.api);
   } catch (e) { log('Nacre Pro', e.stack); pro = null; }

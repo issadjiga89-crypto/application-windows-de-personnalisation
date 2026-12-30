@@ -280,7 +280,7 @@ root.addEventListener('input', (e) => {
   if ('accent' in d) live('glass.accent', t.value);
   if (d.col) { const cur = boot.walls.find((x) => x.id === cfg().wallpaper.id) || boot.walls[0], p = [...(cfg().wallpaper.palette || cur.palettes[0][1])]; p[+d.col] = t.value; live('wallpaper.palette', p); }
 });
-root.addEventListener('submit', (e) => { e.preventDefault(); if (PRO && 'pform' in e.target.dataset) PRO.submit(e.target); });
+root.addEventListener('submit', (e) => { e.preventDefault(); if (PRO && ('pform' in e.target.dataset || 'tform' in e.target.dataset)) PRO.submit(e.target); });
 root.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset; if (d.pf && PRO) return PRO.change(t);
   if (d.mcat) { mineW = await api('mine-cat', { id: d.mcat, cat: t.value }); return render(false); }
