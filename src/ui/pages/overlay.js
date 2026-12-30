@@ -91,8 +91,15 @@ const VIEWS = {
     draw(); load(); setTimeout(() => i.focus(), 30); G.kick(500); return v;
   }
 };
+/** Menu démarrer : verre clair, et texte blanc ou foncé selon ce qui est derrière. Une teinte choisie exprès (Fumée, verres Pro) est respectée. */
+function encre() {
+  const e = $('#sm'), s = store.scene; if (!e || !s) return; const t = s.config.glass.tone, clair = t === 'light' || (t === 'auto' && !s.dark);
+  if (s.tone || t === 'dark' || !G.gl) { e.dataset.glass = 'soft'; e.classList.remove('enc'); return; }
+  const l = e.offsetLeft, h = e.offsetTop; e.dataset.glass = 'net'; e.classList.toggle('enc', clair || G.luma({ x: l, y: h, w: e.offsetWidth, h: e.offsetHeight }) > 0.5); G.settle();
+}
+on('config', () => setTimeout(encre, 60));
 function clear() { if (cleanup) cleanup(); cleanup = null; stage.innerHTML = ''; }
-on('open', async (o) => { clear(); view = o.view; top = o.top; bottom = o.bottom || 0; document.body.classList.toggle('plein', o.view === 'launchpad'); stage.classList.remove('closing'); G.on = true; if (!o.was) await G.setShot(o.shot); if (view !== o.view) return; clear(); document.documentElement.classList.remove('verre'); stage.append(VIEWS[o.view](o.data || {})); G.dirty = true; G.settle(); });
+on('open', async (o) => { clear(); view = o.view; top = o.top; bottom = o.bottom || 0; document.body.classList.toggle('plein', o.view === 'launchpad'); stage.classList.remove('closing'); G.on = true; if (!o.was) await G.setShot(o.shot); if (view !== o.view) return; clear(); document.documentElement.classList.remove('verre'); stage.append(VIEWS[o.view](o.data || {})); encre(); G.dirty = true; G.settle(); });
 on('apps', () => { if (VIEWS.apps) VIEWS.apps(); });
 on('notes', (d) => { VIEWS.notes && VIEWS.notes(d); });
 on('close', () => { view = null; stage.classList.add('closing'); G.kick(200); setTimeout(() => { if (!view) { clear(); document.body.classList.remove('plein'); G.dirty = true; } }, 135); });

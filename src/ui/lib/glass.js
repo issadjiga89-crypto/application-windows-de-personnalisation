@@ -97,6 +97,10 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
   /** Luminosité moyenne (0..1) du fond derrière la fenêtre, ou derrière une partie `r` de celle-ci. */
   luma(r) {
     const gl = this.gl, s = this.scene; if (!gl || !s) return 0;
+    if (this.shot) { // une fenêtre est derrière : c'est elle qu'on mesure
+      const i = this.shot, kx = i.naturalWidth / innerWidth, ky = i.naturalHeight / innerHeight, b = r || { x: 0, y: 0, w: innerWidth, h: innerHeight }, c = new OffscreenCanvas(24, 24), x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(i, b.x * kx, b.y * ky, b.w * kx, b.h * ky, 0, 0, 24, 24); const p = x.getImageData(0, 0, 24, 24).data; let v = 0; for (let j = 0; j < p.length; j += 4) v += p[j] * 0.299 + p[j + 1] * 0.587 + p[j + 2] * 0.114; return v / 576 / 255;
+    }
     if (!this.lt) { this.lt = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.lt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 32, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); this.lf = gl.createFramebuffer(); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.lf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.lt, 0); gl.viewport(0, 0, 32, 2); gl.disable(gl.BLEND);
     this.wall.draw(s.config.wallpaper, { screen: s.screen, off: r ? { x: s.off.x + r.x, y: s.off.y + r.y } : s.off, view: r ? { w: r.w, h: r.h } : s.size, t: timeOf(s.clock), clock: s.clock });
@@ -155,13 +159,15 @@ precision highp float; uniform sampler2D uBg; uniform vec2 uWin; uniform float u
     gl.uniform1i(u.uBg, 0); gl.uniform2f(u.uWin, W, H); gl.uniform1f(u.uPad, pad); gl.uniform3f(u.uTone, ...tone);
     gl.uniform1f(u.uLod, 5.2 + Math.log2(q)); gl.uniform1f(u.uAb, k.aberration);
     for (const e of els) {
-      const clear = e.kind === 'clair', pan = e.kind === 'pan', veil = e.kind === 'veil', bar = e.kind === 'bar', small = e.kind === 'soft' || pan, ex = veil || bar ? 0 : 40;
+      const net = e.kind === 'net', clear = net || e.kind === 'clair', pan = e.kind === 'pan', veil = e.kind === 'veil', bar = e.kind === 'bar', small = e.kind === 'soft' || pan, ex = veil || bar ? 0 : 40;
       gl.uniform4f(u.uBox, e.x - ex, e.y - ex, e.w + 2 * ex, e.h + 2 * ex); gl.uniform4f(u.uRect, e.x, e.y, e.w, e.h); gl.uniform1f(u.uRad, veil || bar ? 0 : e.rad);
       gl.uniform1f(u.uBlur, veil ? 0.95 : small ? Math.max(0.62, k.blur) : k.blur); gl.uniform1f(u.uRef, k.refraction * 1.25); gl.uniform1f(u.uRim, k.rim); gl.uniform1f(u.uFlat, veil || bar ? 1 : 0);
       gl.uniform1f(u.uTint, veil ? 0.38 : small ? Math.min(0.92, tint + 0.24) : tint); gl.uniform1f(u.uAlpha, e.a); gl.uniform1f(u.uShadow, veil || bar ? 0 : k.shadow);
       gl.uniform2f(u.uLim, light ? 0.6 : 0, light || veil ? 2 : small ? 0.42 : 0.54); if (pan) gl.uniform1f(u.uTint, 0.84); gl.uniform1f(u.uClear, clear ? 1 : 0);
       // Verre clair : presque pas de teinte ni de flou, tout se joue sur les bords. Le voile suit la couleur du texte.
-      if (clear) { gl.uniform2f(u.uLim, e.ink ? 0.6 : 0, e.ink ? 2 : 0.5); const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.06 : 0.02) + k.blur * 0.3); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, Math.min(0.6, (s.tone ? 0.17 : e.ink ? 0.09 + photo * 0.13 : 0.05 + photo * 0.09) * (0.4 + k.tint * 4.3))); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17]))); }
+      if (clear) { gl.uniform2f(u.uLim, e.ink ? 0.6 : 0, e.ink ? 2 : 0.5); const photo = s.config.wallpaper.kind === 'file' ? 1 : 0; gl.uniform1f(u.uBlur, (photo ? 0.06 : 0.02) + k.blur * 0.3); gl.uniform1f(u.uRef, 0.5 + k.refraction * 1.3); gl.uniform1f(u.uAb, Math.max(0.3, k.aberration)); gl.uniform1f(u.uRim, Math.max(0.72, k.rim)); gl.uniform1f(u.uShadow, k.shadow * 0.3); gl.uniform1f(u.uTint, Math.min(0.6, (s.tone ? 0.17 : e.ink ? 0.09 + photo * 0.13 : 0.05 + photo * 0.09) * (0.4 + k.tint * 4.3))); gl.uniform3f(u.uTone, ...(s.tone || (e.ink ? [1, 1, 1] : [0.03, 0.08, 0.17])));
+        // Menu démarrer : aussi clair que les widgets, mais plus dépoli, car il porte beaucoup de texte
+        if (net) { gl.uniform1f(u.uBlur, this.shot ? 0.92 : 0.3 + k.blur * 0.4); if (this.shot) gl.uniform1f(u.uTint, e.ink ? 0.42 : 0.3); gl.uniform1f(u.uShadow, k.shadow * 0.8); gl.uniform2f(u.uLim, e.ink ? 0.68 : 0, e.ink ? 2 : 0.44); } }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (clear) { gl.uniform1f(u.uAb, k.aberration); gl.uniform3f(u.uTone, ...tone); }
     }
