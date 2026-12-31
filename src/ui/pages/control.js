@@ -19,7 +19,7 @@ export function control(v, cc, { pane = null, state, G }) {
     wifi: { w: 1, i: 'wifi', t: 'Wi-Fi', on: () => S().wifi && S().wifi.on, s: wifiSub, f: () => (S().wifi && S().wifi.available ? radio('wifi') : uri('ms-settings:network-status')), p: 'wifi' },
     bluetooth: { w: 1, i: 'bluetooth', t: 'Bluetooth', on: () => btOn(S()), s: () => { const x = S().bluetooth || {}; return !x.available ? 'Indisponible' : x.on ? 'Activé' : 'Désactivé'; }, f: () => (S().bluetooth && S().bluetooth.available ? radio('bluetooth') : uri('ms-settings:bluetooth')), p: 'bluetooth' },
     focus: { w: 1, i: 'moon', t: 'Silence', on: () => S().focus, s: () => (S().focus ? 'Activé' : 'Désactivé'), f: () => act('focus') },
-    battery: { w: 1, i: 'battery', t: 'Batterie', s: () => (bat ? Math.round(bat.level * 100) + ' %' + (bat.charging ? ', en charge' : '') : 'Écran et veille'), p: 'battery' },
+    battery: { w: 1, i: 'battery', t: 'Batterie', s: () => (bat ? Math.round(bat.level * 100) + ' %' + (bat.charging ? (bat.level >= 1 ? ', chargée' : ', en charge') : '') : 'Écran et veille'), p: 'battery' },
     airplane: { i: 'plane', t: 'Mode avion', on: () => { const a = ['wifi', 'bluetooth'].map((k) => S()[k]).filter((x) => x && x.available); return a.length > 0 && a.every((x) => !x.on); }, f: () => act('airplane') },
     dark: { i: 'dark', t: 'Thème sombre', on: () => S().dark, f: () => act('dark') }, night: { i: 'night', t: 'Éclairage nocturne', on: () => S().night, f: () => act('night') },
     capture: { i: 'capture', t: 'Capture d’écran', f: () => act('capture') }, record: { i: 'record', t: 'Enregistrer l’écran', f: () => act('record') }, project: { i: 'project', t: 'Projeter', x: 1, f: () => act('project') },

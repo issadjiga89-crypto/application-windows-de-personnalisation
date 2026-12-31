@@ -1306,6 +1306,7 @@ app.whenReady().then(async () => {
   native.on('thumb', ({ hwnd: h, op }) => useApercu(h, op));
   native.on('snapshot', () => { hold = Date.now() + 4000; for (const w of [W.bar, W.dock, W.capsule]) veil(w, false); });
   native.on('moving', () => alive(W.lights) && W.lights.hide());
+  native.on('battery', (b) => { status.battery = b || null; broadcast('status', status); });
   native.on('volume', (v) => { status.volume = { v: v.v, mute: v.mute }; broadcast('status', status); if (!v.first && !overlay && c().capsule.volume && alive(W.capsule) && Date.now() - volAt > 1200) hud({ icon: v.mute ? 'mute' : 'volume', value: v.mute ? 0 : v.v }); });
   native.on('dragStart', startDrag); native.on('dragEnd', endDrag);
   native.on('winTap', () => { const m = c().general.winTap; if (m !== 'none') act(m); });

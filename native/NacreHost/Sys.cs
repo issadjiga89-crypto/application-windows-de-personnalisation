@@ -214,8 +214,19 @@ static class Sys
     public static object Status() => new D
     {
         ["volume"] = Try(Vol), ["brightness"] = Try(() => GetBrightness()), ["wifi"] = RadioState("wifi"), ["bluetooth"] = RadioState("bluetooth"),
-        ["dark"] = Try(() => Dark()), ["night"] = night, ["focus"] = Try(() => Focus())
+        ["battery"] = Try(Battery), ["dark"] = Try(() => Dark()), ["night"] = night, ["focus"] = Try(() => Focus())
     };
+
+    [StructLayout(LayoutKind.Sequential)] struct POWER { public byte Ac, Flag, Percent, Saver; public int Left, Full; }
+    [DllImport("kernel32")] static extern bool GetSystemPowerStatus(out POWER p);
+    /// Batterie vue par Windows, toutes batteries réunies. Null seulement si le PC n'en a vraiment pas.
+    public static object Battery()
+    {
+        if (!GetSystemPowerStatus(out var p) || p.Percent > 100 || (p.Flag != 255 && (p.Flag & 128) != 0)) return null;
+        return new D { ["level"] = p.Percent / 100.0, ["charging"] = p.Ac == 1 };
+    }
+    static int tick; static string power;
+    static void WatchPower() { if (tick++ % 8 != 0) return; var b = Battery() as D; var k = b == null ? "-" : b["level"] + "|" + b["charging"]; if (k == power) return; power = k; Program.Emit("battery", b); }
 
     static Timer poll; static string last;
     public static void Start()
@@ -223,6 +234,7 @@ static class Sys
         poll = new Timer { Interval = 300 };
         poll.Tick += (s, e) =>
         {
+            try { WatchPower(); } catch { }
             D v; try { v = Vol(); } catch { poll.Interval = 5000; return; }
             if (v == null) return; var k = v["v"] + "|" + v["mute"];
             if (k != last) { bool first = last == null; last = k; v["first"] = first; Program.Emit("volume", v); }

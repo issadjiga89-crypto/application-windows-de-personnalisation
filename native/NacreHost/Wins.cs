@@ -162,11 +162,19 @@ static class Wins
     }
     static D R(N.RECT r) => new D { ["x"] = r.L, ["y"] = r.T, ["w"] = r.W, ["h"] = r.H };
 
+    static bool Flyout(IntPtr h)
+    {
+        if (h == IntPtr.Zero || N.Class(h) != "Windows.UI.Core.CoreWindow") return false; N.GetWindowThreadProcessId(h, out var pid);
+        switch ((System.IO.Path.GetFileName(Exe(pid) ?? "")).ToLowerInvariant()) { case "shellexperiencehost.exe": case "startmenuexperiencehost.exe": case "searchhost.exe": case "searchapp.exe": case "searchui.exe": case "textinputhost.exe": case "shellhost.exe": return true; }
+        return false;
+    }
     public static D Foreground()
     {
         var h = N.GetForegroundWindow();
         if (h == IntPtr.Zero || ignored.Contains(h.ToInt64())) h = lastFg;
         if (h == IntPtr.Zero || !N.IsWindow(h)) { h = IntPtr.Zero; N.EnumWindows((w, p) => { if (!IsApp(w) || N.IsIconic(w)) return true; h = w; return false; }, IntPtr.Zero); }
+        // Batterie, réseau, son, menu Démarrer de Windows : ces panneaux passagers ne sont pas des applications.
+        if (Flyout(h)) h = lastFg != IntPtr.Zero && N.IsWindow(lastFg) && !Flyout(lastFg) ? lastFg : N.FindWindow("Progman", null);
         if (h == IntPtr.Zero) return null;
         lastFg = h;
         var cls = N.Class(h);
