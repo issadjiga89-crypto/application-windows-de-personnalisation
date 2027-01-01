@@ -22,7 +22,7 @@ const DEFAULTS = {
   tray: { pins: [], direct: false },
   veille: { on: true, delay: 5, lock: false, media: true, weather: true, lockImage: false },
   apps: { hidden: [], shown: [] },
-  windows: { fit: true, layouts: true, assist: true, lights: false, genie: true, gap: 10, speed: 1 },
+  windows: { fit: true, layouts: true, assist: true, lights: false, round: false, genie: true, gap: 10, speed: 1 },
   search: { files: true, web: true, calc: true, commands: true, engine: 'google' },
   control: { modules: ['wifi', 'media', 'bluetooth', 'focus', 'battery', 'airplane', 'dark', 'night', 'capture', 'record', 'project', 'taskview', 'notifications', 'lock', 'wallpaper', 'display', 'sound'] },
   shortcuts: [

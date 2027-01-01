@@ -33,6 +33,8 @@ static class N
     /// Vrai si la fenêtre traite ses messages. Un refus d'accès (application administrateur) ne veut pas dire qu'elle est bloquée.
     public static bool Answers(IntPtr h) => !IsHungAppWindow(h) && (Probe(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 400, out _) != IntPtr.Zero || Marshal.GetLastWin32Error() == 5);
     [DllImport("user32")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);
+    [DllImport("user32")] public static extern IntPtr GetSystemMenu(IntPtr h, bool r);
+    [DllImport("user32")] public static extern uint GetMenuState(IntPtr m, uint id, uint f);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32")] public static extern IntPtr GetLastActivePopup(IntPtr h);
     [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr h);

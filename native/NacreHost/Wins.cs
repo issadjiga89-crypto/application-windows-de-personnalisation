@@ -192,15 +192,18 @@ static class Wins
                           && (N.GetWindowLongPtr(h, -16).ToInt64() & 0xC00000) != 0xC00000 && !(N.IsZoomed(h) && (N.GetWindowLongPtr(h, -16).ToInt64() & 0x40000) != 0);
         // Boutons système : zone réelle communiquée par le gestionnaire de fenêtres
         long style = N.GetWindowLongPtr(h, -16).ToInt64();
-        if (!desktop && !N.IsIconic(h) && (style & 0x80000) != 0 && (style & 0x30000) != 0)
+        // Petite fenêtre (question, message) : elle ne sait que se fermer. On ne touche pas à celles dont la croix est grisée.
+        bool solo = (style & 0x30000) == 0; if (solo) { var me = N.GetSystemMenu(h, false); solo = (style & 0xC00000) == 0xC00000 && (N.GetWindowLongPtr(h, -20).ToInt64() & 0x80) == 0 && (me == IntPtr.Zero || (N.GetMenuState(me, 0xF060, 0) is var g && (g == 0xFFFFFFFF || (g & 3) == 0))); }
+        if (!desktop && !N.IsIconic(h) && (style & 0x80000) != 0 && ((style & 0x30000) != 0 || solo))
         {
+            if (solo) d["solo"] = true;
             N.GetWindowRect(h, out var wr); N.RECT c;
-            if (N.DwmGetWindowAttribute(h, 5, out N.RECT cb, 16) == 0 && cb.W > 30 && cb.H > 8) c = new N.RECT { L = wr.L + cb.L, T = Math.Max(wr.T + cb.T, fr.T), R = Math.Min(wr.L + cb.R, fr.R), B = wr.T + cb.B };
+            if (N.DwmGetWindowAttribute(h, 5, out N.RECT cb, 16) == 0 && cb.W > 24 && cb.H > 8) c = new N.RECT { L = wr.L + cb.L, T = Math.Max(wr.T + cb.T, fr.T), R = Math.Min(wr.L + cb.R, fr.R), B = wr.T + cb.B };
             else
             {
                 // Chrome, Discord et d'autres dessinent leur barre eux-mêmes : trois boutons de taille standard, en haut à droite
                 double z = 1; try { z = N.GetDpiForWindow(h) / 96.0; } catch { } if (z < 1) z = 1;
-                c = new N.RECT { L = fr.R - (int)(138 * z), T = fr.T + 1, R = fr.R - 1, B = fr.T + (int)(30 * z) };
+                c = new N.RECT { L = fr.R - (int)((solo ? 46 : 138) * z), T = fr.T + 1, R = fr.R - 1, B = fr.T + (int)(30 * z) };
             }
             var dc = N.GetDC(IntPtr.Zero);
             uint px = N.GetPixel(dc, c.L - 6, c.T + c.H / 2);

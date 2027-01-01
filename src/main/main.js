@@ -144,10 +144,11 @@ const wallUrl = (f) => { if (!f) return ''; const p = /^photo:([\w-]+)$/.exec(f)
 function scene(w) {
   const d = w && w.nacreDisplay ? w.nacreDisplay : disp();
   const b = alive(w) ? w.getBounds() : d.bounds;
+  const cf = w && w.fond ? { ...c(), wallpaper: { ...c().wallpaper, palette: null, ...w.fond } } : c();
   return {
-    config: c(), dims: dockDims(), barMode: barMode(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
+    config: cf, dims: dockDims(), barMode: barMode(), clock, off: { x: b.x - d.bounds.x, y: b.y - d.bounds.y }, size: { w: b.width, h: b.height }, screen: { w: d.bounds.width, h: d.bounds.height },
     eco: batterySaver && c().wallpaper.pauseBattery, hidden: !!(fg && fg.fullscreen), covered: hides(d),
-    fileUrl: wallUrl(c().wallpaper.file), tone: pro ? pro.tone(c().glass.tone) : null, dark: nativeTheme.shouldUseDarkColors
+    fileUrl: wallUrl(cf.wallpaper.file), tone: pro ? pro.tone(c().glass.tone) : null, dark: nativeTheme.shouldUseDarkColors
   };
 }
 const pushScene = () => all().forEach((w) => send(w, 'scene', scene(w)));
@@ -234,7 +235,7 @@ async function setUp() {
   if (!wd) destroy('widgets');
   layout(); ignoreOwn();
   const sf = disp().scaleFactor, res = Math.round(dockReserve() * sf), pos = cf.dock.position, off = () => redo || !c().enabled;
-  pushDock(true); native.try('lights', { on: cf.windows.lights, pid: process.pid }); syncWalls();
+  pushDock(true); native.try('lights', { on: cf.windows.lights, round: cf.windows.round, pid: process.pid }); syncWalls();
   await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek }); if (off()) return;
   await native.try('reserve', { top: Math.round(barReserve() * sf), bottom: pos === 'bottom' ? res : 0, left: pos === 'left' ? res : 0, right: pos === 'right' ? res : 0 });
   await shiftIcons();
@@ -1019,8 +1020,8 @@ function startUpdates() {
 let library, veille = [], veilleAt = 0;
 function startVeille(asked) {
   if (veille.length || !c().enabled) return; closeOverlay(false); veilleAt = Date.now();
-  for (const [i, d] of screen.getAllDisplays().entries()) {
-    const w = make('veille' + i, 'veille.html', { transparent: false, backgroundColor: '#05070d', focusable: true, enableLargerThanScreen: true, ...round(d.bounds) }); w.nacreDisplay = d; W['veille' + i] = w; veille.push(w); top(w);
+  const fond = pro ? pro.verrou() : null; for (const [i, d] of screen.getAllDisplays().entries()) {
+    const w = make('veille' + i, 'veille.html', { transparent: false, backgroundColor: '#05070d', focusable: true, enableLargerThanScreen: true, ...round(d.bounds) }); w.nacreDisplay = d; w.fond = fond && fond.fond; W['veille' + i] = w; veille.push(w); top(w);
     w.once('ready-to-show', () => { if (!alive(w)) return; w.setBounds(round(d.bounds)); w.show(); w.moveTop(); if (!i) w.focus(); send(w, 'scene', scene(w)); });
   }
   if (!asked) log('veille');
@@ -1185,7 +1186,7 @@ const api = {
   'mine-del': (id) => { const m = library.list().find((x) => x.id === id); if (m && c().wallpaper.kind === 'file' && c().wallpaper.file === m.file) setConfig({ wallpaper: { kind: 'shader' } }); return library.remove(id); },
   'mine-cat': ({ id, cat }) => library.move(id, cat),
   'veille-stop': () => stopVeille(),
-  'veille-boot': () => { const w = widgets.find((x) => x.type === 'meteo' && x.data.ville); return { media: lastMedia, city: c().veille.weather && w ? w.data.ville : null }; },
+  'veille-boot': () => { const w = widgets.find((x) => x.type === 'meteo' && x.data.ville); return { verrou: pro ? pro.verrou() : null, media: lastMedia, city: c().veille.weather && w ? w.data.ville : null }; },
   feed: ({ kind, arg }) => (pro && String(kind).startsWith('pro-') ? pro.feed(kind, arg) : feeds.get(kind, arg)),
   timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
   widgets: () => widgets,
