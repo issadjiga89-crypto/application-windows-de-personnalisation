@@ -14,7 +14,7 @@ const DEFAULTS = {
     on: true, layout: 'classic', position: 'bottom', size: 50, magnify: true, magnification: 1.45, gap: 6, spacing: 6,
     icons: 'glass', hide: 'smart', labels: true, showApps: true, showRunning: true, showTrash: true, showFolders: true, preview: true, keepIcons: true, appsAt: -1, pins: null
   },
-  bar: { on: true, link: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true },
+  bar: { on: true, link: true, hide: 'smart', height: 28, style: 'clear', menus: true, seconds: false, date: true, h24: true, battery: true, media: true, shiftIcons: true, left: ['logo', 'app', 'menus'], right: ['media', 'battery', 'tray', 'bluetooth', 'sound', 'network', 'spotlight', 'control', 'notifs', 'clock'] },
   glass: { tone: 'blue', tint: 0.14, blur: 0.16, refraction: 0.5, aberration: 0.1, rim: 0.4, radius: 24, shadow: 0.45, accent: '#2f8dff', live: true },
   start: { style: 'panel', pins: null, recents: true },
   capsule: { on: true, idle: true, media: true, volume: true, battery: true, bluetooth: true, network: true, downloads: true, notes: true },
@@ -57,7 +57,9 @@ const LIMITS = {
 };
 const HEX = /^#[0-9a-f]{6}$/i, text = (x) => typeof x === 'string', texts = (l) => Array.isArray(l) && l.every(text);
 /** Listes : seuls les éléments bien formés sont gardés. */
+const BARRE = ['logo', 'app', 'menus', 'media', 'battery', 'tray', 'bluetooth', 'sound', 'network', 'spotlight', 'control', 'notifs', 'clock', 'meteo', 'memoire'], barre = (v) => [...new Set(v.filter((x) => BARRE.includes(x)))];
 const LISTS = {
+  'bar.left': barre, 'bar.right': barre,
   'wallpaper.palette': (v) => (Array.isArray(v) && v.length === 5 && v.every((x) => HEX.test(x)) ? v : null),
   'dock.pins': (v) => (Array.isArray(v) ? v.filter((p) => isObj(p) && (text(p.id) || text(p.exe))).slice(0, 60) : null),
   'start.pins': (v) => (texts(v) ? v : null), 'tray.pins': (v) => v.filter(text), 'apps.hidden': (v) => v.filter(text), 'apps.shown': (v) => v.filter(text), 'control.modules': (v) => [...new Set(v.filter(text))],

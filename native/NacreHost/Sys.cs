@@ -159,6 +159,18 @@ static class Sys
     }
 
     // ── Wi-Fi et Bluetooth (API Windows officielles) ──
+    /// Position donnée par Windows, si la personne l'autorise dans Paramètres > Confidentialité > Localisation. Sinon rien.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static object Where()
+    {
+        try
+        {
+            var a = Windows.Devices.Geolocation.Geolocator.RequestAccessAsync().AsTask(); if (!a.Wait(5000) || a.Result != Windows.Devices.Geolocation.GeolocationAccessStatus.Allowed) return null;
+            var g = new Windows.Devices.Geolocation.Geolocator { DesiredAccuracy = Windows.Devices.Geolocation.PositionAccuracy.Default }; var t = g.GetGeopositionAsync(TimeSpan.FromHours(1), TimeSpan.FromSeconds(8)).AsTask(); if (!t.Wait(9500)) return null;
+            var p = t.Result.Coordinate.Point.Position; return new D { ["lat"] = Math.Round(p.Latitude, 2), ["lon"] = Math.Round(p.Longitude, 2) };
+        }
+        catch { return null; }
+    }
     public static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op) { var t = op.AsTask(); if (!t.Wait(4000)) throw new TimeoutException(); return t.Result; }
     public static D RadioState(string kind)
     {

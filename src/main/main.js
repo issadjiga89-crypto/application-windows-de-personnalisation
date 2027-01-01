@@ -601,10 +601,10 @@ async function setShown(n, v) {
 /** La capsule reste toujours devant la barre, et bouge en même temps qu'elle. */
 let barSeen = true;
 function raise() { if (alive(W.capsule) && W.capsule.isVisible()) W.capsule.moveTop(); }
-let pollT, holdAt = 0; const dwell = { bar: 0, dock: 0 };
+let rangeBarre = false, pollT, holdAt = 0; const dwell = { bar: 0, dock: 0 };
 function wanted(n, p, b, full) {
   const k = c()[n], mode = k.hide, on = shown[n];
-  if (full) return false; if (ap && n === 'dock') return true;
+  if (full) return false; if ((ap && n === 'dock') || (rangeBarre && n === 'bar')) return true;
   if (mode === 'never' || overlay === 'launchpad' || (overlay === 'start' && n === 'dock')) return true;
   if (on && overlay && VIEW_BAR.includes(overlay) && (overlay === 'menu' || overlayFrom === n)) return true;
   if (mode === 'smart' && !cover[n]) return true;
@@ -692,7 +692,7 @@ async function pushMedia() {
 let capShow = null;
 /** Au repos, la capsule suit la barre : elle s'efface devant une fenêtre. Un événement la fait toujours revenir. */
 function syncCapsule(force) {
-  if (!alive(W.capsule)) return; const full = !!(fg && fg.fullscreen), v = !full && (barOn() ? barSeen : !cover.bar);
+  if (!alive(W.capsule)) return; const full = !!(fg && fg.fullscreen), v = !full && !rangeBarre && (barOn() ? barSeen : !cover.bar);
   if (force || v !== capShow) { capShow = v; send(W.capsule, 'capsule', { show: v, full }); }
 }
 const say = (kind, d, ms) => { if (c().capsule[kind] !== false) hud(d, ms || 2600); };
@@ -902,7 +902,8 @@ async function act(id, arg) {
     case 'spotlight': case 'control': case 'launchpad': case 'calendar': case 'layouts': case 'sound': case 'network': case 'bluetooth': case 'battery': return openOverlay(id);
     case 'tray': return openOverlay('tray');
     case 'winx': return openWinX(arg);
-    case 'taskbar-menu': return popMenu(traylib.taskbar(wins.length > 0), arg);
+    case 'taskbar-menu': return popMenu([...traylib.taskbar(wins.length > 0), ...(barOn() && arg && !arg.up ? [0, { t: 'Ranger la barre du haut…', act: ['bar-range'] }] : [])], arg);
+    case 'bar-range': return api['bar-range'](true);
     case 'open-win': { const o = traylib.OPEN[arg]; if (!o) return; if (/^ms-/.test(o[1])) return openUri(o[1]); return native.try('open', { file: o[1], args: o[2] || '', admin: !!o[3] }, 60000); }
     case 'win-do': closeOverlay(false); await sleep(200); return native.try('shell', { what: arg });
     case 'logoff': if (await confirmPower('Se déconnecter de', 'Enregistre ton travail avant de continuer.')) exec('shutdown.exe', ['/l']); return;
@@ -1186,7 +1187,7 @@ const api = {
   'mine-del': (id) => { const m = library.list().find((x) => x.id === id); if (m && c().wallpaper.kind === 'file' && c().wallpaper.file === m.file) setConfig({ wallpaper: { kind: 'shader' } }); return library.remove(id); },
   'mine-cat': ({ id, cat }) => library.move(id, cat),
   'veille-stop': () => stopVeille(),
-  'veille-boot': () => { const w = widgets.find((x) => x.type === 'meteo' && x.data.ville); return { verrou: pro ? pro.verrou() : null, media: lastMedia, city: c().veille.weather && w ? w.data.ville : null }; },
+  'veille-boot': () => { const w = widgets.find((x) => x.type === 'meteo'); return { verrou: pro ? pro.verrou() : null, media: lastMedia, city: c().veille.weather && w ? w.data.ville || 'auto' : null }; },
   feed: ({ kind, arg }) => (pro && String(kind).startsWith('pro-') ? pro.feed(kind, arg) : feeds.get(kind, arg)),
   timer: ({ op, min } = {}) => (op ? timer.op(op, min) : timer.view()),
   widgets: () => widgets,
@@ -1201,6 +1202,9 @@ const api = {
   'tray-click': async ({ hwnd: h, uid, how }) => { await closeOverlay(false); await sleep(60); const ok = await native.try('trayClick', { hwnd: h, uid, how, direct: c().tray.direct }, 5000); if (!ok) hud({ icon: 'info', text: 'Cette icône n’est plus là' }); setTimeout(readTray, 1500); },
   'tray-pin': ({ key, on }) => { setConfig({ tray: { pins: on ? [...c().tray.pins.filter((k) => k !== key), key].slice(-6) : c().tray.pins.filter((k) => k !== key) } }); return readTray(); },
   ctx: ({ kind, x, y, up, side }, w) => { const b = w.getBounds(), d = disp().bounds; return act(kind === 'winx' ? 'winx' : 'taskbar-menu', { x: x + b.x - d.x, y: y + b.y - d.y, up, side }); },
+  /** Rangement de la barre : elle reste à l'écran, et la capsule s'efface pour laisser la place. */
+  'bar-range': async (v) => { closeOverlay(false); if (!c().bar.on) setConfig({ bar: { on: true } }); rangeBarre = !!v; if (v && !barOn()) { hud({ icon: 'bar', text: 'La barre est dans le dock', sub: 'Choisis le dock Classique pour la ranger.' }, 3500); rangeBarre = false; return false; } await sleep(alive(W.bar) ? 60 : 900); syncCapsule(true); pollPointer(); send(W.bar, 'bar-range', rangeBarre); if (v) hud({ icon: 'bar', text: 'Glisse les éléments', sub: 'Un clic cache ou remet. Puis Terminé.' }, 3600); return true; },
+  'bar-origine': () => setConfig({ bar: { left: [...DEFAULTS.bar.left], right: [...DEFAULTS.bar.right] } }),
   'widgets-mouse': (v) => { if (alive(W.widgets) && !W.widgets.isFocused()) W.widgets.setIgnoreMouseEvents(!v, { forward: true }); },
   'widgets-type': (on) => { const w = W.widgets; if (!alive(w)) return; if (on) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); },
   'capsule-mouse': (v) => { if (alive(W.capsule)) W.capsule.setIgnoreMouseEvents(!v, { forward: true }); },
@@ -1290,7 +1294,7 @@ app.whenReady().then(async () => {
   fs.rm(path.join(app.getPath('userData'), 'icones-2'), { recursive: true, force: true }, () => {});
   hist = new notif.Historique(path.join(app.getPath('userData'), 'notifications.json'), () => c().general.noteHistory);
   library = new Library(path.join(app.getPath('userData'), 'fonds'), { image: nativeImage, screenWidth: () => disp().bounds.width * disp().scaleFactor, log });
-  feeds = new Feeds((u, o) => require('electron').net.fetch(u, o), (l) => log('données', l)); loadWidgets();
+  feeds = new Feeds((u, o) => require('electron').net.fetch(u, o), (l) => log('données', l), () => native.try('where', {}, 16000)); loadWidgets();
   startUpdates();
   native = new Native(process.resourcesPath);
   native.on('log', (l) => log('moteur', l));
@@ -1324,6 +1328,7 @@ app.whenReady().then(async () => {
       launch: (id) => { const a = appById(id); if (a) launch(a); return !!a; }, place: (h, r, max) => native.try('snap', { hwnd: h, zone: max ? 'max' : 'frac:' + r.join(','), gap: 0 }), area: () => toPx(disp().workArea), appOf: (w) => { const a = apps.find((q) => matches(q, w)); return a ? { id: a.id, name: a.name } : null; }, on: (ev, f) => native.on(ev, f), replace: (d) => { keepUndo('import'); cfg.replace({ ...d, enabled: c().enabled, welcomed: true, tour: c().tour }); onConfig(true); },
       saveFile: async (defaultPath, name, extensions) => { const r = await dialog.showSaveDialog(W.settings, { defaultPath, filters: [{ name, extensions }] }); return r.canceled ? null : r.filePath; },
       openFile: async (name, extensions) => { const r = await dialog.showOpenDialog(W.settings, { properties: ['openFile'], filters: [{ name, extensions }] }); return r.canceled ? null : r.filePaths[0]; },
+      openFiles: async (o) => { const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], ...o }); return r.canceled ? null : r.filePaths; }, pic, visible: visibleApps, vue: (a) => { const v = appView(a); return { icon: v.icon, glyph: v.glyph }; },
       pickFolder: async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; }
     }); Object.assign(api, pro.api);
   } catch (e) { log('Nacre Pro', e.stack); pro = null; }
@@ -1346,7 +1351,8 @@ app.whenReady().then(async () => {
   powerMonitor.on('on-battery', () => { batterySaver = true; pushScene(); });
   powerMonitor.on('on-ac', () => { batterySaver = false; pushScene(); });
   powerMonitor.on('resume', relayout);
-  setInterval(async () => { const t = await native.try('trash'); if (t && t.count !== trash.count) { trash = t; pushDock(); } }, 15000);
+  // Corbeille relue souvent pour la voir se remplir ; si Windows met du temps à répondre, on espace
+  const poubelle = async () => { const t0 = Date.now(), t = c().enabled && !(fg && fg.fullscreen) ? await native.try('trash') : null; if (t && (t.count !== trash.count || t.size !== trash.size)) { trash = t; pushDock(); } setTimeout(poubelle, Date.now() - t0 > 250 ? 20000 : 3000); }; setTimeout(poubelle, 3000);
   native.try('trash').then((t) => { if (t) { trash = t; pushDock(); } });
   setInterval(() => { if (LIVE.includes(overlay) || (barOn() && c().bar.media) || (alive(W.capsule) && c().capsule.media) || (alive(W.widgets) && widgets.some((x) => x.type === 'musique'))) pushMedia(); if (LIVE.includes(overlay)) refreshStatus(); }, 3000);
   setInterval(loadApps, 10 * 60000); setInterval(refreshNet, 7000); watchDownloads(); setInterval(watchBt, 15000); setInterval(readNotes, 6000); setInterval(watchIdle, 5000); setTimeout(deskCheck, 8000); setInterval(() => { if (!cover.dock || !fg || fg.desktop) deskCheck(); }, 8000); setTimeout(readTray, 9000); setInterval(() => { if (c().enabled && c().tray.pins.length) readTray(); }, 10000);

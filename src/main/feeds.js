@@ -1,6 +1,7 @@
 'use strict';
 // Données des widgets. Rien n'est demandé sur Internet tant qu'aucun widget n'en a besoin,
-// et seule la ville choisie par l'utilisateur est transmise (jamais sa position).
+// La météo « ici » demande d'abord sa position à Windows, puis à défaut une position approximative d'après la connexion.
+// Seules des coordonnées arrondies (quelques kilomètres) partent vers le service de météo ; avec une ville choisie, rien d'autre que son nom.
 const os = require('os');
 const fs = require('fs');
 
@@ -8,7 +9,8 @@ const COINS = { BTC: 'bitcoin', ETH: 'ethereum', SOL: 'solana', BNB: 'binancecoi
 const codes = (s, max = 6) => [...new Set(String(s || '').toUpperCase().match(/[A-Z]{3,5}/g) || [])].slice(0, max);
 
 class Feeds {
-  constructor(fetcher, log = () => {}) { this.fetch = fetcher; this.log = log; this.cache = new Map(); this.cpu = null; }
+  /** `gps` : position donnée par Windows, { lat, lon } ou null. */
+  constructor(fetcher, log = () => {}, gps = async () => null) { this.gps = gps; this.fetch = fetcher; this.log = log; this.cache = new Map(); this.cpu = null; }
   async json(url) {
     const c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
     try { const r = await this.fetch(url, { signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
@@ -29,8 +31,23 @@ class Feeds {
       default: return null;
     }
   }
+  /** Où se trouve le PC. Gardé deux heures : un portable ne change pas de ville toutes les minutes. */
+  ici() {
+    return this.keep('ici', 2 * 3600000, async () => {
+      const r1 = (v) => Math.round(v * 10) / 10; let p = null; try { p = await this.gps(); } catch { /* localisation coupée dans Windows */ } if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) p = null; let d = null, sur = !!p;
+      if (!p) { d = await this.json('https://get.geojs.io/v1/ip/geo.json'); const lat = +d.latitude, lon = +d.longitude; p = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+        // Connexion située au pays près seulement : on prend la grande ville de son fuseau horaire (Africa/Dakar donne Dakar)
+        if (!p || (!d.city && +d.accuracy > 200)) { const v = String(d.timezone || '').split('/').pop().replace(/_/g, ' '), g = v && (await this.json(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(v)}&count=1&language=fr`)), q = g && g.results && g.results[0]; if (!q) return { err: 'lieu' }; p = { lat: q.latitude, lon: q.longitude }; d.city = q.name; } }
+      let nom = d && d.city; if (!nom) try { const g = await this.json(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&localityLanguage=fr`); nom = g.city || g.locality || g.principalSubdivision; } catch { /* le nom manque, pas la météo */ }
+      return { lat: r1(p.lat), lon: r1(p.lon), nom: String(nom || 'Ma position').slice(0, 60), sur };
+    });
+  }
   async weather(city) {
+    if (city === 'auto') { const i = await this.ici(); if (!i || i.err) return { err: i && i.err === 'lieu' ? 'lieu' : 'réseau' }; return { ...(await this.temps({ name: i.nom, latitude: i.lat, longitude: i.lon })), ici: i.sur ? 2 : 1, lat: i.lat, lon: i.lon }; }
     const g = await this.json(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=fr`); const p = g.results && g.results[0]; if (!p) return { err: 'ville' };
+    return this.temps(p);
+  }
+  async temps(p) {
     const d = await this.json(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude.toFixed(2)}&longitude=${p.longitude.toFixed(2)}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=6&timezone=auto`), c = d.current, y = d.daily;
     return { city: p.name, t: Math.round(c.temperature_2m), feel: Math.round(c.apparent_temperature), hum: c.relative_humidity_2m, wind: Math.round(c.wind_speed_10m), code: c.weather_code, day: !!c.is_day, days: y.time.map((x, i) => ({ d: x, code: y.weather_code[i], hi: Math.round(y.temperature_2m_max[i]), lo: Math.round(y.temperature_2m_min[i]) })) };
   }

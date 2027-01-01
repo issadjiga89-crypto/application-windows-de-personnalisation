@@ -201,3 +201,12 @@ test('réseau : une coupure passagère n’est jamais montrée, une vraie l’es
   assert.equal(lis(rien, 3000, true).lien, rien, 'Wi-Fi coupé par la personne : tout de suite'); lis(ok); lis(rien); lis(rien); assert.equal(lis(rien, 3600000).lien, ok, 'au réveil du PC, on recommence à compter');
   const sans = { ...ok, internet: false }; lis(ok); assert.equal(lis(sans).lien.internet, true); const faible = { ...ok, bars: 1 }; assert.equal(lis(faible).lien, faible);
 });
+
+test('météo ici : Windows d’abord, puis la connexion, coordonnées arrondies', async () => {
+  const { Feeds } = require('../src/main/feeds'), vu = []; let geo = { latitude: '14.693', longitude: '-17.447', city: 'Dakar', accuracy: 5 }; const jour = { time: ['2027-01-01'], weather_code: [1], temperature_2m_max: [28], temperature_2m_min: [20] }, cur = { temperature_2m: 26, apparent_temperature: 27, relative_humidity_2m: 60, wind_speed_10m: 10, weather_code: 1, is_day: 1 };
+  const f = async (u) => { vu.push(u); return { ok: true, json: async () => (/geojs/.test(u) ? geo : /reverse/.test(u) ? { city: 'Thiès' } : /search/.test(u) ? { results: [{ name: 'Bamako', latitude: 12.65, longitude: -8 }] } : { current: cur, daily: jour }) }; };
+  const a = await new Feeds(f, () => {}, async () => ({ lat: 14.7914, lon: -16.9256 })).get('weather', 'auto'); assert.deepEqual([a.city, a.ici], ['Thiès', 2]); assert.ok(vu.some((u) => /latitude=14\.80&longitude=-16\.90/.test(u)) && !vu.some((u) => /geojs/.test(u))); 
+  for (const g of [async () => null, async () => true, async () => { throw new Error('refusé'); }]) { const b = await new Feeds(f, () => {}, g).get('weather', 'auto'); assert.deepEqual([b.city, b.ici, b.lat], ['Dakar', 1, 14.7]); }
+  geo = { latitude: '17', longitude: '-4', accuracy: 1000, timezone: 'Africa/Bamako' }; assert.equal((await new Feeds(f).get('weather', 'auto')).city, 'Bamako'); geo = { accuracy: 1000 }; assert.equal((await new Feeds(f).get('weather', 'auto')).err, 'lieu');
+});
+test('corbeille : vide, petit à petit, ou d’un coup', async () => { const { plein, corbeille } = await import('../src/ui/lib/icons.js'); assert.equal(plein(0, 0), 0); let p = 0; for (const n of [1, 3, 10, 40, 160]) { const v = plein(n, n * 2e4); assert.ok(v > p, String(n)); p = v; } assert.ok(plein(1, 2e4) < 0.15 && plein(1, 4e9) > 0.95); const n = (v) => corbeille(v).split('clip-path').length; assert.ok(n(0) < n(0.5)); });

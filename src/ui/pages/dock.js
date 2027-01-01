@@ -1,5 +1,5 @@
 import { $, api, on, start, store } from '../lib/page.js';
-import { icon, art, LOGO, esc } from '../lib/icons.js';
+import { icon, art, LOGO, esc, corbeille, plein } from '../lib/icons.js';
 import { C, setModel, appName, MENUS, shownMenus } from '../lib/menus.js';
 import { net, btOn, volIcon, batHtml, battery } from '../lib/status.js';
 const wrap = $('#wrap'), dock = $('#dock'), start0 = $('#start'), folders = $('#folders'), stat = $('#stat'), clockEl = $('#clock'), appm = $('#appm'), tip = $('#tip'), els = new Map(); let model, G, shown = true, ptr = null, over = false, sizes = new Map(), raf = 0, drag = null, rt, hot = null, status = {}, bat = null, S0 = 0, rest = null;
@@ -11,10 +11,11 @@ const { boot, glass } = await start({
 });
 G = glass; model = boot.model; setModel(model); C.fg = boot.fg; status = boot.status || {}; surfaces(); info(); render();
 /** Ordre choisi pour les applications ouvertes qui ne sont pas gardées dans le dock, le temps de la séance. */
+const taille = (o) => (o >= 1e9 ? (o / 1e9).toFixed(1).replace('.', ',') + ' Go' : o >= 1e6 ? Math.round(o / 1e6) + ' Mo' : Math.max(1, Math.round(o / 1e3)) + ' Ko');
 let suite = []; const rang = (i) => { const n = suite.indexOf(i.key); return n < 0 ? 999 : n; };
 function list() {
   const k = cfg(), l = [], isl = lay() === 'islands', full = lay() === 'full', fo = []; const pins = model.items.filter((i) => i.pinned), run = model.items.filter((i) => !i.pinned).sort((a, b) => rang(a) - rang(b));
-  const APPS = { key: '@apps', name: 'Applications', glyph: 'apps' }, TRASH = { key: '@trash', name: 'Corbeille', glyph: 'trash', full: model.trash && model.trash.count > 0 };
+  const APPS = { key: '@apps', name: 'Applications', glyph: 'apps' }, TRASH = { key: '@trash', name: 'Corbeille', glyph: 'trash', full: model.trash ? plein(model.trash.count, model.trash.size) : 0 };
   if (k.showApps && !full) { const i = k.appsAt >= 0 ? k.appsAt : pins[0] && pins[0].glyph === 'folder' ? 1 : 0; pins.splice(i, 0, APPS); }
   l.push(...pins); if (run.length) l.push({ key: '@sep1', sep: true }, ...run);
   if (isl && k.showFolders) fo.push(...[['downloads', 'Téléchargements', model.fresh], ['documents', 'Documents'], ['pictures', 'Images']].map(([f, name, n]) => ({ key: '@f-' + f, name, glyph: 'f-' + f, badge: n || 0 })));
@@ -29,9 +30,9 @@ function render() {
     let e = els.get(it.key); if (!e) { e = document.createElement('div'); els.set(it.key, e); }
     const sig = JSON.stringify([it.name, it.icon, it.art, cfg().icons, it.glyph, it.badge, it.running, it.active, it.full, (it.windows || []).length]);
     if (e.sig !== sig) {
-      const run = e.className.includes('running'); e.sig = sig; e.it = it; e.dataset.key = it.key;
+      const run = e.className.includes('running'), av = e.it && e.it.key === '@trash' ? e.it.full : it.full; e.sig = sig; e.it = it; e.dataset.key = it.key;
       e.className = it.sep ? 'sep' : `it ${it.glyph ? 'g ' + it.glyph : ''} ${it.running ? 'running' : ''} ${it.active ? 'active' : ''}`;
-      if (!it.sep) { const b = e.querySelector('.tile.bounce') && !(it.running && !run); e.innerHTML = `<div class="tile ${b ? 'bounce' : ''}">${it.glyph ? (cfg().icons === 'mono' && !/^f-/.test(it.glyph) ? icon(it.glyph, 30) : art(it.glyph)) : it.icon ? `<img src="${esc({ color: it.icon, mono: it.line }[cfg().icons] || it.art || it.icon)}" alt="">` : `<span class="lettre">${esc((it.name || '?')[0].toUpperCase())}</span>`}</div>${it.running ? '<i class="dot"></i>' : ''}${it.badge ? `<span class="badge">${it.badge > 99 ? '99+' : it.badge}</span>` : ''}`; e.setAttribute('role', 'button'); e.setAttribute('aria-label', it.name); }
+      if (!it.sep) { const b = e.querySelector('.tile.bounce') && !(it.running && !run); e.innerHTML = `<div class="tile ${b ? 'bounce' : ''}">${it.glyph ? (cfg().icons === 'mono' && !/^f-/.test(it.glyph) ? icon(it.glyph, 30) : it.key === '@trash' ? corbeille(it.full, av) : art(it.glyph)) : it.icon ? `<img src="${esc({ color: it.icon, mono: it.line }[cfg().icons] || it.art || it.icon)}" alt="">` : `<span class="lettre">${esc((it.name || '?')[0].toUpperCase())}</span>`}</div>${it.running ? '<i class="dot"></i>' : ''}${it.badge ? `<span class="badge">${it.badge > 99 ? '99+' : it.badge}</span>` : ''}`; e.setAttribute('role', 'button'); e.setAttribute('aria-label', it.name); }
     } else e.it = it;
     if (box.children[n] !== e) box.insertBefore(e, box.children[n] || null);
   }); }
@@ -138,7 +139,7 @@ addEventListener('contextmenu', (e) => {
   const t = e.target.closest('.it'), A = (id, arg) => ({ act: [id, arg] }); let m;
   if (!t || t.it.key === '@apps') m = [{ t: 'Réglages du dock…', ...A('settings', 'dock') }, { t: 'Fond d’écran suivant', ...A('wallpaper-next') }, { t: 'Masquer le dock', ...A('toggle-dock') }];
   else if (t.it.key.startsWith('@f-')) m = [{ t: 'Ouvrir', call: ['folder', t.it.key.slice(3)] }, { t: 'Réglages du dock…', ...A('settings', 'dock') }];
-  else if (t.it.key === '@trash') m = [{ t: 'Ouvrir la corbeille', ...A('trash-open') }, { t: 'Vider la corbeille…', ...A('trash-empty') }];
+  else if (t.it.key === '@trash') m = [...(model.trash && model.trash.count ? [{ t: `${model.trash.count} élément${model.trash.count > 1 ? 's' : ''}, ${taille(model.trash.size)}`, off: true }, 0] : []), { t: 'Ouvrir la corbeille', ...A('trash-open') }, { t: 'Vider la corbeille…', ...A('trash-empty') }];
   else { const i = t.it, C = (n, a) => ({ call: [n, a] }); m = [...i.windows.map((w) => ({ t: w.title, check: i.active && i.windows.length === 1, ...A('win-activate', w.hwnd) })), ...(i.windows.length ? [0] : []), { t: i.windows.length ? 'Nouvelle fenêtre' : 'Ouvrir', ...C('item-windows', { key: i.key, op: 'new' }) }, { t: i.pinned ? 'Retirer du dock' : 'Garder dans le dock', ...C('pin', { key: i.key, on: !i.pinned }) }, ...(i.windows.length ? [0, { t: 'Tout réduire', ...C('item-windows', { key: i.key, op: 'min' }) }, { t: i.windows.length > 1 ? 'Fermer les fenêtres' : 'Fermer', ...C('item-windows', { key: i.key, op: 'close' }) }] : [])]; }
   if (t && mobile(t.it) && t.parentNode === dock && (t.it.pinned || t.it.key === '@apps')) {
     const l = [...dock.children], e = l.findIndex((c) => c.it.sep || c.it.key === '@trash'), q = (e < 0 ? l : l.slice(0, e)).map((c) => c.it.key), n = q.indexOf(t.it.key), va = (k) => { const a = [...q]; [a[n], a[k]] = [a[k], a[n]]; return { call: ['dock-order', a] }; };

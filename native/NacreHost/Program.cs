@@ -150,6 +150,7 @@ static class Program
         Bg["apps"] = a => ShellApi.Apps();
         Bg["icon"] = a => ShellApi.Icon(S(a, "path"), I(a, "size", 128));
         Bg["files"] = a => ShellApi.Files(S(a, "q"), I(a, "max", 10));
+        Bg["where"] = a => Sys.Where();
         Bg["trash"] = a => ShellApi.Trash();
         Bg["emptyTrash"] = a => { N.SHEmptyRecycleBin(IntPtr.Zero, null, 0); return ShellApi.Trash(); };
 
