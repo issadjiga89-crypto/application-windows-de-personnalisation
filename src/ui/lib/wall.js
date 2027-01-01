@@ -34,6 +34,10 @@ export class Pace {
   mark() { const gl = this.gl; if (this.s) gl.deleteSync(this.s); this.s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.at = performance.now(); gl.flush(); }
 }
 
+/** Niveaux du son, du plus récent au plus ancien, pour les fonds qui suivent la musique. */
+const SON = new Float32Array(48); let sonAt = -1e9;
+export const addSon = (l) => { sonAt = performance.now(); for (const v of l) { SON.copyWithin(1, 0, 47); SON[0] = Math.max(Math.pow(Math.min(1, v), 0.7), SON[1] * 0.72); } };
+const calme = new Float32Array(48), niveaux = (t) => { const k = Math.min(1, Math.max(0, (performance.now() - sonAt - 700) / 1800)); if (k <= 0) return SON; for (let i = 0; i < 48; i++) calme[i] = SON[i] * (1 - k) + k * (0.13 + 0.07 * Math.sin(t * 1.1 - i * 0.33) + 0.04 * Math.sin(t * 0.63 + i * 0.57)); return calme; };
 let walls = [];
 export const setWalls = (w) => { walls = w; for (const x of w) if (x.glsl) SHADERS[x.id] = x.glsl; };
 export const palette = (w) => {
@@ -86,7 +90,7 @@ export class Wall {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(g.u.uImg, 0); gl.uniform2f(g.u.uImgSize, ...this.size);
     }
     gl.uniform2f(g.u.uScreen, screen.w, screen.h); gl.uniform2f(g.u.uOff, off.x, off.y); gl.uniform2f(g.u.uView, view.w, view.h);
-    if (g.u.uT) gl.uniform1f(g.u.uT, t); if (g.u.P) gl.uniform3fv(g.u.P, palette(w));
+    if (g.u.uT) gl.uniform1f(g.u.uT, t); if (g.u.P) gl.uniform3fv(g.u.P, palette(w)); if (g.u.uS) gl.uniform1fv(g.u.uS, niveaux(t));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

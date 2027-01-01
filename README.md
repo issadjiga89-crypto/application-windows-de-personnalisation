@@ -23,7 +23,7 @@ Personnalisation complète de Windows 10 et 11 : dock en verre, barre de menus, 
 *Interface réelle de Nacre, avec des applications et des données d'exemple.*
 
 ## Utiliser
-Lance `Nacre-Installation-1.11.1.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
+Lance `Nacre-Installation-1.12.0.exe`, puis « Activer Nacre ». **Ctrl + Alt + Maj + Q** quitte à tout moment et remet Windows en état.
 
 | Par défaut | Action |
 |---|---|

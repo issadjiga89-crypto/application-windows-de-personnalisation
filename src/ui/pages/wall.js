@@ -1,4 +1,4 @@
-import { Wall, Pace, quad, setWalls, timeOf, fixe } from '../lib/wall.js';
+import { addSon, Wall, Pace, quad, setWalls, timeOf, fixe } from '../lib/wall.js';
 const cv = document.getElementById('gl'); let gl, wall, s, raf = 0, last = 0, dirty = true, pace, slow = 0, soft = 1;
 const wake = () => { if (!raf) raf = requestAnimationFrame(loop); }, touch = () => { dirty = true; wake(); };
 const init = () => { gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); if (!gl) return; cv.style.visibility = ''; quad(gl); pace = new Pace(gl); wall = new Wall(gl); if (s) use(s); };
@@ -18,5 +18,5 @@ function loop(now) {
   gl.viewport(0, 0, W, H); wall.draw(w, { screen: s.screen, off: { x: 0, y: 0 }, view: s.screen, t: timeOf(s.clock), clock: s.clock }); pace.mark();
 }
 const b = await window.nacre.call('boot'); setWalls(b.walls); init(); use(b.scene);
-window.nacre.on('scene', use); window.nacre.on('config', (c) => use({ ...s, config: c }));
+window.nacre.on('son', addSon); window.nacre.on('scene', use); window.nacre.on('config', (c) => use({ ...s, config: c }));
 window.nacre.call('pret');

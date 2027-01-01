@@ -2,7 +2,7 @@
 // p : position 0..1 (origine en bas à gauche) ; a : proportions de l'écran ; P[0..4] : palette.
 const COMMON = `#version 300 es
 precision highp float;
-uniform vec2 uScreen; uniform vec2 uOff; uniform vec2 uView; uniform float uT; uniform vec3 P[5]; uniform sampler2D uImg; uniform vec2 uImgSize;
+uniform vec2 uScreen; uniform vec2 uOff; uniform vec2 uView; uniform float uT; uniform vec3 P[5]; uniform sampler2D uImg; uniform vec2 uImgSize; uniform float uS[48];
 in vec2 vUv; out vec4 o;
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }

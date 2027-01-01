@@ -106,8 +106,23 @@ static class Desktop
         }
         return true;
     }
+    // ── Icônes du bureau rangées dans les boîtes de Nacre : Windows cesse de les dessiner, les fichiers ne bougent pas ──
+    static readonly string IconsFile = Path.Combine(Path.GetDirectoryName(StateFile), "icones.state"); static bool stowed;
+    public static bool DeskIcons(bool show)
+    {
+        var l = IconList(); if (l == IntPtr.Zero) return false; bool vis = N.IsWindowVisible(l);
+        if (!show)
+        {
+            // Cachées par la personne elle-même avant nous : on ne les rendra pas à sa place
+            if (!vis) return true;
+            Directory.CreateDirectory(Path.GetDirectoryName(IconsFile)); File.WriteAllText(IconsFile, "1"); stowed = true;
+        }
+        else { if (!stowed && !File.Exists(IconsFile)) return true; stowed = false; try { File.Delete(IconsFile); } catch { } if (vis) return true; }
+        return N.PostMessage(N.GetParent(l), 0x111, (IntPtr)0x7402, IntPtr.Zero);
+    }
     public static void Restore()
     {
+        try { if (stowed) DeskIcons(true); } catch { }
         // La barre d'abord ; chaque étape est isolée pour qu'un échec n'empêche pas les suivantes.
         try { if (hidden) Taskbar(false); } catch { }
         try { if (Shifted) IconsTop(0, 0); } catch { }
@@ -117,6 +132,7 @@ static class Desktop
     }
     public static void RestoreFromFile()
     {
+        try { if (File.Exists(IconsFile)) DeskIcons(true); } catch { }
         if (!File.Exists(StateFile)) return;
         int.TryParse(File.ReadAllText(StateFile), out var s);
         foreach (var h in Trays()) N.ShowWindow(h, 5);

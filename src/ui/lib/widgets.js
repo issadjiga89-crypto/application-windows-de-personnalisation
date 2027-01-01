@@ -48,7 +48,7 @@ export const CATALOG = [
   { type: 'batterie', name: 'Batterie', cat: 'Système', d: 'Le niveau de charge.', sizes: ['s'], r: (_z, _d, F) => { const b = F.bat; if (!b) return wait('Pas de batterie sur ce PC.'); const v = Math.round(b.level * 100); return box(`<div style="margin:auto">${ring(v, v + '%', b.charging ? (v >= 100 ? 'chargée' : 'en charge') : 'batterie', v <= 20 && !b.charging ? '#f0605f' : '#35c474', 54)}</div>`); } }
 ];
 /** Ajoute les widgets du module Pro, s'il est présent. */
-export async function loadPro(boot) { if (boot.pro) (await import('../../pro/ui/widgets.js')).default({ CATALOG, DEMO, box, ring, esc, icon }); }
+export async function loadPro(boot) { if (!boot.pro) return; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '../../pro/ui/widgets.css'; document.head.append(l); (await import('../../pro/ui/widgets.js')).default({ CATALOG, DEMO, box, ring, esc, icon }); }
 export const byType = (t) => CATALOG.find((x) => x.type === t);
 /** Contenu d'un widget ; `ask` force l'écran de configuration. */
 export function draw(it, F, ask) {

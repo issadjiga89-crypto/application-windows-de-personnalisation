@@ -30,7 +30,7 @@ app.commandLine.appendSwitch('disable-domain-blocking-for-3d-apis');
 if (!app.requestSingleInstanceLock()) { app.exit(0); }
 
 // Module privé Nacre Pro : absent du dépôt public, Nacre fonctionne entièrement sans lui
-let PRO = null, pro = null; try { PRO = require('../pro/index'); WALLS.push(...PRO.WALLS); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('pro', e.message); }
+let PRO = null, pro = null; try { PRO = require('../pro/index'); WALLS.push(...PRO.WALLS); ACTIONS.push(...(PRO.ACTIONS || [])); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('pro', e.message); }
 const openWall = (w) => !w.pro || !!(pro && pro.ok);
 let cfg, native, tray, quitting = false;
 const W = {};            // barre, dock, overlay, hud, fx, lights, settings
@@ -762,8 +762,8 @@ let widgets = [], widN = 0, widT = null; const widFile = () => path.join(app.get
 let feeds;
 /** Ce que chaque widget range : une valeur d'un autre type est ignorée au lieu de le bloquer. */
 const MAXW = 40, WDATA = { l: 'array', texte: 'string', ville: 'string', villes: 'string', codes: 'string', but: 'string', noms: 'string', dir: 'string', url: 'string', jour: 'string', n: 'number' };
-function loadWidgets() {
-  const l = coffre.read(widFile(), Array.isArray, (t) => log('widgets', t)); if (!l) return startWidgets(true); const ids = new Set();
+function loadWidgets(from) {
+  const l = from || coffre.read(widFile(), Array.isArray, (t) => log('widgets', t)); if (!l) return startWidgets(true); widgets = []; const ids = new Set();
   for (const x of l) if (widgets.length < MAXW && x && typeof x === 'object' && typeof x.type === 'string' && Number.isFinite(x.x) && Number.isFinite(x.y)) {
     const id = typeof x.id === 'string' && x.id && !ids.has(x.id) ? x.id : 'w' + Date.now().toString(36) + widN++; ids.add(id);
     const data = {}; for (const [k, v] of Object.entries((!Array.isArray(x.data) && x.data) || {})) if (!WDATA[k] || (Array.isArray(v) ? 'array' : typeof v) === WDATA[k]) data[k] = v;
@@ -970,7 +970,7 @@ async function act(id, arg) {
     case 'shutdown': if (await confirmPower('Éteindre', 'Enregistre ton travail avant de continuer.')) exec('shutdown.exe', ['/s', '/t', '0']); return;
     case 'update': openSettings('general'); return updRun(true);
     case 'quit': return app.quit();
-    default: log('action inconnue', id);
+    default: if (pro && pro.act && String(id).startsWith('pro-')) return pro.act(id, arg); log('action inconnue', id);
   }
 }
 let peekT;
@@ -1084,7 +1084,7 @@ function setConfig(p) {
   cfg.set(p); syncClock(); onConfig(before !== JSON.stringify([c().shortcuts, c().enabled]));
 }
 function onConfig(now) {
-  broadcast('config', c()); layout();
+  broadcast('config', c()); layout(); if (pro && pro.sync) pro.sync();
   if (WIN && app.isPackaged) app.setLoginItemSettings({ openAtLogin: c().general.autostart, args: ['--demarrage'] });
   clearTimeout(applyT); applyT = setTimeout(() => apply().catch((e) => log('apply', e.stack)), now ? 0 : 160);
   scheduleRotate(); refreshTray(); if (hist && !c().general.noteHistory) hist.wipe();
@@ -1317,6 +1317,9 @@ app.whenReady().then(async () => {
     pro = await PRO.start({
       app, config: c, set: setConfig, log, broadcast, hud, open: openUri, matches, apps: () => apps, wins: () => wins, onBattery: () => powerMonitor.isOnBatteryPower(), fetch: (u, o) => require('electron').net.fetch(u, o),
       icon: async (a) => { const i = await icon(appRef(a), a.name); return i && i.t; }, widgetSet: (id, data) => api['widget-set']({ id, patch: { data } }),
+      act, quit: () => quitting, native: (m, a, ms) => native.try(m, a, ms), fg: () => fg, menu: popMenu, son: (l) => broadcast('son', l), status: () => status, exec,
+      widgets: { list: () => widgets, add: (type, size, data) => { const it = addWidget(type, size, true); if (data) it.data = data; saveWidgets(); if (!c().widgets.on) setConfig({ widgets: { on: true } }); else apply(); return it; }, drop: (f) => { const n = widgets.length; widgets = widgets.filter((w) => !f(w)); if (widgets.length !== n) saveWidgets(); }, set: (l) => { loadWidgets(l); saveWidgets(); apply(); } },
+      launch: (id) => { const a = appById(id); if (a) launch(a); return !!a; }, place: (h, r, max) => native.try('snap', { hwnd: h, zone: max ? 'max' : 'frac:' + r.join(','), gap: 0 }), area: () => toPx(disp().workArea), appOf: (w) => { const a = apps.find((q) => matches(q, w)); return a ? { id: a.id, name: a.name } : null; }, on: (ev, f) => native.on(ev, f), replace: (d) => { keepUndo('import'); cfg.replace({ ...d, enabled: c().enabled, welcomed: true, tour: c().tour }); onConfig(true); },
       saveFile: async (defaultPath, name, extensions) => { const r = await dialog.showSaveDialog(W.settings, { defaultPath, filters: [{ name, extensions }] }); return r.canceled ? null : r.filePath; },
       openFile: async (name, extensions) => { const r = await dialog.showOpenDialog(W.settings, { properties: ['openFile'], filters: [{ name, extensions }] }); return r.canceled ? null : r.filePaths[0]; },
       pickFolder: async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; }
@@ -1357,7 +1360,7 @@ app.on('before-quit', (e) => {
   const step = (f) => { try { f(); } catch (x) { log('fermeture', x.message); } };
   // Une version déjà téléchargée s'installe quand on quitte Nacre
   step(() => { if (!installing && updater && updater.s.phase === 'ready' && updAuto() && !updater.failed() && ownFolder()) updInstall(false); });
-  quitting = true;
+  quitting = true; step(() => pro && pro.stop && pro.stop());
   // La barre des tâches de Windows revient en tout premier, même si la suite devait prendre du temps
   step(() => { if (native) native.p ? native.try('taskbar', { hide: false }) : native.rescue(); });
   step(() => globalShortcut.unregisterAll()); step(saveAll); step(() => all().forEach(drop));

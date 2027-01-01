@@ -52,6 +52,51 @@ static class Sys
     static D Vol() => WithVol(v => { v.GetMasterVolumeLevelScalar(out var f); v.GetMute(out var m); return new D { ["v"] = (int)Math.Round(f * 100), ["mute"] = m }; }, null);
     public static object SetVolume(int p) => WithVol(v => { p = Math.Max(0, Math.Min(100, p)); v.SetMasterVolumeLevelScalar(p / 100f, IntPtr.Zero); if (p > 0) v.SetMute(false, IntPtr.Zero); return true; }, false);
     public static object SetMute(bool m) => WithVol(v => { v.SetMute(m, IntPtr.Zero); return true; }, false);
+    // ── Niveau du son qui sort du PC : un seul chiffre, aucun enregistrement ──
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAudioMeter { [PreserveSig] int GetPeakValue(out float v); }
+    static volatile bool listen; static System.Threading.Thread ear;
+    public static bool Peak(bool on)
+    {
+        listen = on; if (!on || (ear != null && ear.IsAlive)) return true;
+        ear = new System.Threading.Thread(() =>
+        {
+            var l = new List<double>(); bool quiet = false;
+            while (listen)
+            {
+                IMMDeviceEnumerator e = null; IMMDevice d = null; object o = null;
+                try
+                {
+                    e = (IMMDeviceEnumerator)new MMEnum(); var iid = typeof(IAudioMeter).GUID; var until = DateTime.UtcNow.AddSeconds(20); // la sortie a pu changer : on la redemande de temps en temps
+                    if (e.GetDefaultAudioEndpoint(0, 1, out d) == 0 && d != null && d.Activate(ref iid, 23, IntPtr.Zero, out o) == 0)
+                        while (listen && DateTime.UtcNow < until)
+                        {
+                            if (((IAudioMeter)o).GetPeakValue(out var v) != 0) break; l.Add(Math.Round(v, 3));
+                            if (l.Count >= 3) { bool q = l.TrueForAll(x => x < .004); if (!q || !quiet) Program.Emit("peak", l.ToArray()); quiet = q; l.Clear(); }
+                            System.Threading.Thread.Sleep(quiet ? 90 : 32);
+                        }
+                    else System.Threading.Thread.Sleep(3000);
+                }
+                catch { System.Threading.Thread.Sleep(3000); }
+                finally { foreach (var c in new[] { o, d, (object)e }) if (c != null) try { Marshal.ReleaseComObject(c); } catch { } }
+            }
+        }) { IsBackground = true }; ear.Start(); return true;
+    }
+    /// Applications qui occupent le plus de mémoire, regroupées par programme.
+    public static object Procs()
+    {
+        var g = new Dictionary<string, D>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in System.Diagnostics.Process.GetProcesses())
+            try
+            {
+                if (!g.TryGetValue(p.ProcessName, out var x)) g[p.ProcessName] = x = new D { ["name"] = p.ProcessName, ["mb"] = 0.0, ["n"] = 0, ["pid"] = p.Id };
+                x["mb"] = (double)x["mb"] + p.PrivateMemorySize64 / 1048576.0; x["n"] = (int)x["n"] + 1;
+            }
+            catch { }
+            finally { p.Dispose(); }
+        var l = g.Values.OrderByDescending(x => (double)x["mb"]).Take(14).ToList();
+        foreach (var x in l) { x["mb"] = (int)(double)x["mb"]; try { var exe = Wins.Exe((uint)(int)x["pid"]); x["exe"] = exe; var v = exe == null ? null : System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileDescription; x["label"] = string.IsNullOrWhiteSpace(v) ? x["name"] : v.Trim(); } catch { x["label"] = x["name"]; } }
+        return l;
+    }
     public static object Outputs()
     {
         var l = new List<D>(); var e = (IMMDeviceEnumerator)new MMEnum();
