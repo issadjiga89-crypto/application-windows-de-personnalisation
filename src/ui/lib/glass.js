@@ -16,7 +16,7 @@ void main(){
   float d=sd(px); vec2 e=vec2(.75,0.); vec2 n=vec2(sd(px+e.xy)-sd(px-e.xy),sd(px+e.yx)-sd(px-e.yx)); n/=max(length(n),1e-4);
   float aa=1.-smoothstep(-.6,.6,d);
   float sh=uShadow*.42*exp(-max(d+2.,0.)*.085)*smoothstep(uPad*1.1,0.,d);
-  if(d>.7){ float dy=sd(px-vec2(0.,5.)); sh=uShadow*.4*exp(-max(dy,0.)*.1)*(1.-smoothstep(20.,38.,d)); o=vec4(0.,0.,0.,sh)*uAlpha; return; }
+  if(d>.7){ float dy=sd(px-vec2(0.,5.)); sh=uShadow*.4*exp(-max(dy,0.)*.1)*(1.-smoothstep(20.,38.,d)); vec2 b=min(px,uWin-px); sh*=smoothstep(0.,16.,min(b.x,b.y)); o=vec4(0.,0.,0.,sh)*uAlpha; return; }
   float bz=min(min(uRect.z,uRect.w)*.5,mix(26.,34.,uClear)), h=clamp(1.+d/bz,0.,1.); float bend=(1.-sqrt(max(0.,1.-h*h)))*uRef*(1.-uFlat);
   vec2 off=-n*bend*bz*2.1; vec3 c;
   if(uAb>.01&&bend>.02) c=vec3(bg(px+off*(1.+uAb*.34)).r,bg(px+off).g,bg(px+off*(1.-uAb*.34)).b); else c=bg(px+off);

@@ -15,8 +15,8 @@ html:not(.verre) .l-full #wrap { background: rgba(16,30,56,.95); }
 .tile { position: absolute; inset: 0; border-radius: 25%; display: grid; place-items: center; transition: transform .12s, filter .12s; }
 .it:active .tile { transform: scale(.92); filter: brightness(.8); }
 /* Verre : un carré clair très léger, le logo posé dessus avec un peu de relief */
-.glass .tile { background: linear-gradient(180deg, rgba(255,255,255,.17), rgba(255,255,255,.06) 60%, rgba(255,255,255,.09)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), inset 0 1px 0 rgba(255,255,255,.17), 0 2px 5px rgba(4,14,36,.18); }
-.light .glass .tile, .light.glass .tile { background: linear-gradient(180deg, rgba(255,255,255,.62), rgba(255,255,255,.34)); }
+.glass .tile::before { content: ''; position: absolute; inset: 0; border-radius: inherit; opacity: var(--pl, 1); /* l'icône qui grossit quitte son carré : il ne dépasse plus du dock */ background: linear-gradient(180deg, rgba(255,255,255,.17), rgba(255,255,255,.06) 60%, rgba(255,255,255,.09)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), inset 0 1px 0 rgba(255,255,255,.17), 0 2px 5px rgba(4,14,36,.18); }
+.glass .tile > * { position: relative; } .light .glass .tile::before, .light.glass .tile::before { background: linear-gradient(180deg, rgba(255,255,255,.62), rgba(255,255,255,.34)); }
 .light .glass .apps .art3, .light .glass .trash .art3 { filter: brightness(.42) contrast(1.15); }
 .it:hover .tile { filter: brightness(1.06); }
 .tile img { width: 72%; height: 72%; object-fit: contain; -webkit-user-drag: none; filter: drop-shadow(0 1.5px 2.5px rgba(3,12,32,.36)); } .tile .art3 { width: 72%; height: 72%; filter: drop-shadow(0 1.5px 2.5px rgba(3,12,32,.34)); }
@@ -31,7 +31,7 @@ html:not(.verre) .l-full #wrap { background: rgba(16,30,56,.95); }
 .bounce { animation: bounce .62s 3 cubic-bezier(.3,0,.5,1) alternate; } @keyframes bounce { 0%, 100% { transform: none; } 45% { transform: translateY(-38%); } }
 .left .bounce, .right .bounce { animation-name: pulse; } @keyframes pulse { 50% { transform: scale(1.16); } }
 .badge { z-index: 1; position: absolute; right: -3px; top: -4px; min-width: 17px; height: 17px; border-radius: 9px; background: #ff4b4b; color: #fff; font: 700 10.5px/17px Hanken; text-align: center; padding: 0 4px; }
-.drag { opacity: .35; } #ghost { position: fixed; pointer-events: none; z-index: 5; }
+.drag { opacity: .28; } #ghost { position: fixed; pointer-events: none; z-index: 5; animation: none; } #ghost .tile { filter: none; } #ghost .dot, #ghost .badge { display: none; } #ghost.out { opacity: .6; } #ghost.out::after { content: 'Retirer'; position: absolute; left: 50%; top: 100%; translate: -50% -2px; padding: 3px 9px; border-radius: 9px; background: rgba(12,16,28,.86); color: #fff; font: 600 12px Hanken; } .tient, .tient * { cursor: grabbing !important; }
 #tip { position: absolute; padding: 5px 11px 6px; border-radius: 10px; font-weight: 600; font-size: 12.5px; white-space: nowrap; opacity: 0; transition: opacity .12s; pointer-events: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; } #tip.on { opacity: 1; }
 #gl { z-index: -1; }
 #stat button.on { background: var(--fill2); } #stat .tr { min-width: 25px; } .tr img { width: 17px; height: 17px; object-fit: contain; } #stat .bell { display: flex; align-items: center; } .bell em { font: 700 10px/15px Hanken; min-width: 15px; padding: 0 4px; border-radius: 8px; background: #ff4b4b; color: #fff; text-align: center; margin-left: -3px; }

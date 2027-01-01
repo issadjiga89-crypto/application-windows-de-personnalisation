@@ -117,7 +117,12 @@ static class Net
     static D Link()
     {
         var p = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
-        if (p == null) return new D { ["kind"] = "none", ["internet"] = false };
+        if (p == null)
+        {
+            // Pas de connexion « principale » : une carte peut malgré tout être reliée (portail Wi-Fi Zone, réseau local, bascule en cours)
+            foreach (var q in Windows.Networking.Connectivity.NetworkInformation.GetConnectionProfiles()) if (q.GetNetworkConnectivityLevel() != Windows.Networking.Connectivity.NetworkConnectivityLevel.None) { p = q; break; }
+            if (p == null) return new D { ["kind"] = "none", ["internet"] = false };
+        }
         var b = p.GetSignalBars(); bool w = p.IsWlanConnectionProfile;
         bool cher = false; try { var q = p.GetConnectionCost(); cher = q.NetworkCostType == Windows.Networking.Connectivity.NetworkCostType.Fixed || q.NetworkCostType == Windows.Networking.Connectivity.NetworkCostType.Variable; } catch { }
         return new D { ["metered"] = cher || p.IsWwanConnectionProfile, ["kind"] = w ? "wifi" : p.IsWwanConnectionProfile ? "mobile" : "lan", ["name"] = p.ProfileName, ["bars"] = b != null ? (int)b.Value : 0, ["internet"] = p.GetNetworkConnectivityLevel() == Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess };

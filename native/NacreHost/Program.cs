@@ -110,6 +110,7 @@ static class Program
         Win["show"] = a => Wins.Show(H(a), B(a, "quiet"));
         Win["look"] = a => Wins.Look((System.Collections.IEnumerable)a["hwnds"]);
         Fast["deskMenu"] = a => DeskMenu.Set(B(a, "on"));
+        Fast["lights"] = a => { var r = Lights.Set(B(a, "on"), I(a, "pid")); if (B(a, "on")) Wins.Again(); return r; };
         Fast["deskIcons"] = a => Desktop.DeskIcons(B(a, "show"));
         Bg["procs"] = a => Sys.Procs();
         Fast["peak"] = a => Sys.Peak(B(a, "on"));

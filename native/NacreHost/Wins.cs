@@ -29,13 +29,13 @@ static class Wins
         listTimer = new Timer { Interval = 90 };
         listTimer.Tick += (s, e) => { listTimer.Stop(); Program.Emit("windows", List()); };
         settleTimer = new Timer { Interval = 140 };
-        settleTimer.Tick += (s, e) => { settleTimer.Stop(); moving = false; seen = Spot(lastFg); Program.Emit("foreground", Foreground()); Program.Emit("windows", List()); };
+        settleTimer.Tick += (s, e) => { settleTimer.Stop(); moving = false; seen = Spot(lastFg); Tell(); Program.Emit("windows", List()); };
         // Fenêtres d'arrière-plan déplacées : la barre et le dock ont besoin de leur position exacte
         restTimer = new Timer { Interval = 350 };
         restTimer.Tick += (s, e) => { restTimer.Stop(); Program.Emit("windows", List()); };
         // Filet de sécurité : certains changements de premier plan n'émettent pas d'événement
         var watch = new Timer { Interval = 1000 };
-        watch.Tick += (s, e) => { var h = N.GetForegroundWindow(); if (h != IntPtr.Zero && h != lastFg && !ignored.Contains(h.ToInt64())) { lastFg = h; Program.Emit("foreground", Foreground()); }
+        watch.Tick += (s, e) => { var h = N.GetForegroundWindow(); if (h != IntPtr.Zero && h != lastFg && !ignored.Contains(h.ToInt64())) { lastFg = h; Tell(); }
             var all = new StringBuilder(); N.EnumWindows((w, p) => { if (IsApp(w)) all.Append(Spot(w)).Append(';'); return true; }, IntPtr.Zero);
             if (all.ToString() != places) { places = all.ToString(); if (!restTimer.Enabled) restTimer.Start(); }
             var spot = Spot(lastFg); if (spot != seen) { seen = spot; if (!settleTimer.Enabled) settleTimer.Start(); } };
@@ -49,6 +49,10 @@ static class Wins
         N.SetWinEventHook(0x800B, 0x800C, IntPtr.Zero, proc, 0, 0, 0);  // position, titre
         N.SetWinEventHook(0x8017, 0x8018, IntPtr.Zero, proc, 0, 0, 0);  // bureaux virtuels
     }
+
+    /// Les pastilles d'abord, sans attendre Nacre : les boutons de Windows n'ont pas le temps de se montrer.
+    public static void Again() { settleTimer?.Start(); }
+    static void Tell() { var f = Foreground(); try { Lights.Show(lastFg, f); } catch (Exception e) { Program.Emit("log", "pastilles : " + e.Message); } Program.Emit("foreground", f); }
 
     // ── Fenêtre tenue à la souris ──
     static IntPtr dragged, pressed; static N.RECT grip; static Timer dragTimer;
@@ -80,7 +84,7 @@ static class Wins
         if (ev == 0x800B)
         {
             if (h != lastFg) { if (!restTimer.Enabled && IsApp(h)) restTimer.Start(); return; }
-            if (!moving) { moving = true; Program.Emit("moving", h.ToInt64()); }
+            moving = true; Lights.Follow(h);
             settleTimer.Stop(); settleTimer.Start();
             return;
         }
@@ -92,8 +96,9 @@ static class Wins
         {
             // Nos propres fenêtres ne comptent pas comme « application active ».
             if (ignored.Contains(h.ToInt64())) return;
-            lastFg = h; Program.Emit("foreground", Foreground());
+            lastFg = h; Tell();
         }
+        if (ev == 0x0016 || ev == 0x8001 || ev == 0x8003) Lights.Gone(h);
         if (ev == 0x800C && !IsApp(h)) return;
         if (!listTimer.Enabled) listTimer.Start();
     }

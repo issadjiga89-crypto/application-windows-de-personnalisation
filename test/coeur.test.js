@@ -192,3 +192,12 @@ test('icônes du bureau : une rangée sous le dock ou hors de l’écran revient
   const w = { x: 480, y: 0, w: 330, h: 768 }, n = plan({ ...G, items: [{ id: 'a', x: 463, y: 28 }, { id: 'b', x: 463, y: 728 }] }, area, () => true, [w])[0]; assert.ok(n.x + 61 <= w.x || n.x - 13 >= w.x + w.w, 'pas sous un widget'); assert.deepEqual(plan({ ...G, items: [{ id: 'z', x: 13, y: 728 }] }, area, () => false), [], 'l’autre écran est laissé tranquille');
   const plein = []; for (let c = 0; c < 18; c++) for (let r = 0; r < 8; r++) plein.push({ id: c + '.' + r, x: 13 + 75 * c, y: 28 + 100 * r }); assert.deepEqual(plan({ ...G, items: plein }, area), [], 'bureau plein : rien ne bouge'); assert.deepEqual(plan(null, area), []); assert.deepEqual(plan({ sx: 0, sy: 0, size: 0, items }, area), []);
 });
+
+test('réseau : une coupure passagère n’est jamais montrée, une vraie l’est', () => {
+  const { Reseau } = require('../src/main/reseau'); let t = 1e6; const ok = { kind: 'wifi', name: 'Maison', bars: 4, internet: true }, rien = { kind: 'none', internet: false }, r = new Reseau(() => t), lis = (l, dt = 3000, v) => { t += dt; return r.lire(l, v); };
+  assert.equal(lis(ok).lien, ok); for (const l of [rien, null, rien]) { const x = lis(l); assert.equal(x.lien, ok); assert.ok(x.doute); } assert.equal(lis(ok).doute, false);
+  for (let i = 0; i < 20; i++) { assert.equal(lis(i % 2 ? ok : rien).lien, ok, 'une sur deux'); }
+  lis(ok); let n = 0; while (lis(rien).lien === ok) n++; assert.ok(n >= 3 && n <= 5, 'vraie coupure montrée en ' + n * 3 + ' s'); assert.equal(lis(ok).lien, ok, 'retour immédiat');
+  assert.equal(lis(rien, 3000, true).lien, rien, 'Wi-Fi coupé par la personne : tout de suite'); lis(ok); lis(rien); lis(rien); assert.equal(lis(rien, 3600000).lien, ok, 'au réveil du PC, on recommence à compter');
+  const sans = { ...ok, internet: false }; lis(ok); assert.equal(lis(sans).lien.internet, true); const faible = { ...ok, bars: 1 }; assert.equal(lis(faible).lien, faible);
+});
