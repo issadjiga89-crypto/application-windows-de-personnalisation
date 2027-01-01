@@ -210,3 +210,10 @@ test('météo ici : Windows d’abord, puis la connexion, coordonnées arrondies
   geo = { latitude: '17', longitude: '-4', accuracy: 1000, timezone: 'Africa/Bamako' }; assert.equal((await new Feeds(f).get('weather', 'auto')).city, 'Bamako'); geo = { accuracy: 1000 }; assert.equal((await new Feeds(f).get('weather', 'auto')).err, 'lieu');
 });
 test('corbeille : vide, petit à petit, ou d’un coup', async () => { const { plein, corbeille } = await import('../src/ui/lib/icons.js'); assert.equal(plein(0, 0), 0); let p = 0; for (const n of [1, 3, 10, 40, 160]) { const v = plein(n, n * 2e4); assert.ok(v > p, String(n)); p = v; } assert.ok(plein(1, 2e4) < 0.15 && plein(1, 4e9) > 0.95); const n = (v) => corbeille(v).split('clip-path').length; assert.ok(n(0) < n(0.5)); });
+
+test('souris : suivie sans l’aide de Windows, et jamais bloquée', () => {
+  const { Souris } = require('../src/main/souris'); let p = { x: 0, y: 0 }, r = [{ x: 100, y: 100, w: 50, h: 50 }], tient = false, appels = []; const w = { isDestroyed: () => false, setIgnoreMouseEvents: (v) => appels.push(v) }, s = new Souris({ pos: () => p, zones: { a: () => ({ w, b: { x: 0, y: 0, w: 400, h: 400 }, r, tient }), casse: () => { throw new Error('x'); } } });
+  s.tour(); assert.deepEqual(appels, [true]); s.tour(); assert.equal(appels.length, 1, 'rien de redit pour rien'); p = { x: 120, y: 120 }; s.tour(); assert.equal(appels.at(-1), false, 'sans aucun message de la page'); p = { x: 300, y: 300 }; s.tour(); assert.equal(appels.at(-1), true);
+  s.dit('a', true); assert.equal(appels.at(-1), false, 'la page connaît une forme que nous ignorons'); p = { x: 900, y: 300 }; s.tour(); assert.equal(appels.at(-1), true); p = { x: 300, y: 300 }; s.tour(); assert.equal(appels.at(-1), true, 'un vieux « dessus » est oublié'); tient = true; s.tour(); assert.equal(appels.at(-1), false); tient = false; s.tour();
+  const n = appels.length; p = { x: 120, y: 120 }; for (let i = 0; i < 130; i++) s.tour(); assert.ok(appels.length > n + 2 && appels.at(-1) === false, 'redit régulièrement');
+});

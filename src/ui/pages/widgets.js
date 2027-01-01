@@ -17,9 +17,9 @@ function paint() { if (store.scene.covered || store.scene.hidden) return; const 
 const of = (t) => { const e = t.closest && t.closest('.wd'); return e && items.find((i) => i.id === e.dataset.id); }, save = (it, data, quiet) => { it.data = { ...it.data, ...data }; api('widget-set', { id: it.id, patch: { data }, quiet }); paint(); };
 // Fichiers et applications glissés depuis le bureau ou l'Explorateur
 let vise = null; const vers = (e) => { const it = of(document.elementFromPoint(e.clientX, e.clientY) || document.body), ok = it && byType(it.type)?.depot && pro ? it : null, w = ok ? els.get(ok.id) : null; if (w !== vise) { vise?.classList.remove('vise'); vise = w; vise?.classList.add('vise'); } return ok; };
-document.addEventListener('dragover', (e) => { e.preventDefault(); const ok = vers(e); e.dataTransfer.dropEffect = ok ? 'link' : 'none'; if (!document.elementFromPoint(e.clientX, e.clientY)?.closest('.wd')) hover(false); });
+document.addEventListener('dragover', (e) => { e.preventDefault(); const ok = vers(e), p = e.dataTransfer.effectAllowed; e.dataTransfer.dropEffect = !ok ? 'none' : /link|all|uninitialized/i.test(p) ? 'link' : /copy/i.test(p) ? 'copy' : 'move'; if (!document.elementFromPoint(e.clientX, e.clientY)?.closest('.wd')) hover(false); });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { vise?.classList.remove('vise'); vise = null; } });
-document.addEventListener('drop', (e) => { e.preventDefault(); const it = vers(e), l = [...e.dataTransfer.files].map((f) => window.nacre.chemin(f)).filter(Boolean); vise?.classList.remove('vise'); vise = null; if (it && l.length) byType(it.type).depot(it, l, { api, save: (x) => save(it, x) }); });
+document.addEventListener('drop', async (e) => { e.preventDefault(); const it = vers(e), nb = Math.max(e.dataTransfer.files.length, [...e.dataTransfer.items].filter((i) => i.kind === 'file').length), texte = e.dataTransfer.types.includes('text/plain') && !nb; let l = [...e.dataTransfer.files].map((f) => window.nacre.chemin(f)).filter(Boolean); vise?.classList.remove('vise'); vise = null; if (it && !texte && (!l.length || l.length < nb)) { const b = await api('bureau-choix'); l = [...new Set([...l, ...b])]; } if (it && l.length) byType(it.type).depot(it, l, { api, save: (x) => save(it, x) }); });
 // Le reste du bureau laisse passer la souris jusqu'aux icônes de Windows
 function hover(v) { if (v !== over) { over = v; api('widgets-mouse', v); } }
 addEventListener('mousemove', (e) => { if (drag) return move(e); hover(!!document.elementFromPoint(e.clientX, e.clientY)?.closest('.wd')); }); document.addEventListener('mouseleave', () => { if (!drag) hover(false); });
@@ -31,7 +31,7 @@ wl.addEventListener('mousedown', (e) => {
 });
 /** Déplacement avec alignement sur les autres widgets. */
 function move(e) {
-  const d = drag; if (!d.on) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return; d.on = true; d.e.classList.add('drag'); }
+  const d = drag; if (!d.on) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return; d.on = true; d.e.classList.add('drag'); api('widgets-tient', true); }
   let x = Math.max(0, Math.min(innerWidth - d.w, e.clientX - d.dx)), y = Math.max(0, Math.min(innerHeight - d.h, e.clientY - d.dy)), lx = null, ly = null;
   for (const o of [{ x: 20, y: 46, w: innerWidth - 40, h: innerHeight - 130 }, ...items.filter((i) => i !== d.it).map((i) => { const [w, h] = SIZES[i.size] || SIZES.s; return { x: i.x, y: i.y, w, h }; })]) {
     for (const [p, l] of [[o.x, o.x], [o.x + o.w - d.w, o.x + o.w], [o.x + o.w + 14, o.x + o.w + 14], [o.x - d.w - 14, o.x - 14]]) if (lx === null && Math.abs(x - p) < 9) { x = p; lx = l; }
@@ -41,7 +41,7 @@ function move(e) {
   d.it.x = Math.round(x); d.it.y = Math.round(y); d.e.style.left = d.it.x + 'px'; d.e.style.top = d.it.y + 'px'; G.kick(200);
 }
 let glisse = 0; addEventListener('click', (e) => { if (Date.now() - glisse < 250) { glisse = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-addEventListener('mouseup', (e) => { const d = drag; drag = null; if (!d) return; if (d.on) glisse = Date.now(); gx.classList.remove('on'); gy.classList.remove('on'); if (d.on) { d.e.classList.remove('drag'); api('widget-set', { id: d.it.id, patch: { x: d.it.x, y: d.it.y } }); G.settle(); hover(d.e.contains(document.elementFromPoint(e.clientX, e.clientY))); } });
+addEventListener('mouseup', (e) => { const d = drag; drag = null; if (!d) return; if (d.on) glisse = Date.now(); gx.classList.remove('on'); gy.classList.remove('on'); if (d.on) { api('widgets-tient', false); d.e.classList.remove('drag'); api('widget-set', { id: d.it.id, patch: { x: d.it.x, y: d.it.y } }); G.settle(); hover(d.e.contains(document.elementFromPoint(e.clientX, e.clientY))); } });
 wl.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-do]'), it = of(e.target); if (!b || !it) return; const d = b.dataset, n = new Date().toLocaleDateString('fr-CA');
   if (d.do === 'pro-page') return api('goto-pro'); if (d.do === 'pro' && byType(it.type).click) { await byType(it.type).click(it, d, { api, save: (x) => save(it, x), timer: async (o) => { timer = await api('timer', o); paint(); } }); return; }

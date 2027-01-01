@@ -64,7 +64,9 @@ static class Input
             if (!tap && !x) return true;
             using (var ready = new System.Threading.ManualResetEventSlim())
             {
-                new System.Threading.Thread(() => { proc = OnKey; var k = new System.Windows.Forms.Control(); k.CreateControl(); var _ = k.Handle; keys = k; ready.Set(); System.Windows.Forms.Application.Run(); }) { IsBackground = true, Priority = System.Threading.ThreadPriority.Highest }.Start();
+                new System.Threading.Thread(() => { proc = OnKey; var k = new System.Windows.Forms.Control(); k.CreateControl(); var _ = k.Handle; keys = k;
+                    // Windows débranche en silence un crochet jugé trop lent : on le rebranche chaque minute, hors de toute frappe
+                    var neuf = new System.Windows.Forms.Timer { Interval = 60000 }; neuf.Tick += (q, e) => { if (hook == IntPtr.Zero || ateX || alone || Held() || (N.GetAsyncKeyState(0x5B) | N.GetAsyncKeyState(0x5C)) < 0) return; var old = hook; var h = N.SetWindowsHookEx(13, proc, N.GetModuleHandle(null), 0); if (h == IntPtr.Zero) return; hook = h; N.UnhookWindowsHookEx(old); }; neuf.Start(); ready.Set(); System.Windows.Forms.Application.Run(); }) { IsBackground = true, Priority = System.Threading.ThreadPriority.Highest }.Start();
                 ready.Wait(3000);
             }
         }

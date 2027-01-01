@@ -137,6 +137,15 @@ static class ShellApi
         return l;
     }
 
+    /// Fichiers des icônes choisies sur le bureau (le sien et celui commun à tous). Lecture seule.
+    public static object DeskSelection()
+    {
+        var o = new List<string>(); object loc = 0, root = Type.Missing; int h = 0;
+        dynamic w = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")));
+        dynamic b = w.FindWindowSW(ref loc, ref root, 8, ref h, 1); if (b == null) return o;
+        foreach (dynamic i in b.Document.SelectedItems()) { string p = i.Path; if (!string.IsNullOrEmpty(p) && (System.IO.File.Exists(p) || System.IO.Directory.Exists(p))) o.Add(p); if (o.Count >= 200) break; }
+        return o;
+    }
     public static object Trash()
     {
         var i = new N.SHQUERYRBINFO { cbSize = Marshal.SizeOf(typeof(N.SHQUERYRBINFO)) };

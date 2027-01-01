@@ -32,5 +32,7 @@ function hover(v) { if (v === over) return; over = v; api('capsule-mouse', v); c
 on('hold', (v) => { held = v; if (v) { hover(false); open = false; draw(); } });
 addEventListener('mousemove', (e) => hover(!held && inside(e.clientX, e.clientY))); document.addEventListener('mouseleave', () => hover(false));
 cap.addEventListener('mousedown', async (e) => { const b = e.target.closest('button'); clearTimeout(enterT); if (!b && ev && ev.bell) { const n = ev.note; ev = null; draw(); return n && (n.aumid || n.go) ? api('note-open', n) : api('act', { id: 'notifications' }); } if (!b) { open = true; ev = null; if (!over) leaveT = setTimeout(() => { open = over; draw(); }, 4000); return draw(); } const d = b.dataset; if (d.m) { const m = await api('media', d.m); if (m) { media = m; posAt = Date.now(); } } else if (d.t) timer = await api('timer', { op: d.t, min: d.min ? +d.min : 1 }); else if (d.a) { open = false; api('act', { id: d.a }); } draw(); });
-setInterval(draw, 500); draw();
+// Place exacte de la capsule : Nacre s'en sert pour savoir quand lui donner la souris
+let place = ''; const mesure = () => { const off = held || cap.classList.contains('off'), r = cap.getBoundingClientRect(), v = off ? null : { x: r.x - 2, y: 0, w: r.width + 4, h: r.bottom + 3 }, k = JSON.stringify(v); if (k !== place) { place = k; api('capsule-rect', v); } };
+setInterval(() => { draw(); mesure(); }, 250); draw(); mesure();
 api('pret');

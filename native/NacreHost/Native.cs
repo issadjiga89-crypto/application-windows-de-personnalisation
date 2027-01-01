@@ -35,6 +35,7 @@ static class N
     [DllImport("user32")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);
     [DllImport("user32")] public static extern IntPtr GetSystemMenu(IntPtr h, bool r);
     [DllImport("user32")] public static extern uint GetMenuState(IntPtr m, uint id, uint f);
+    [DllImport("user32")] public static extern int GetGuiResources(IntPtr p, int k);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32")] public static extern IntPtr GetLastActivePopup(IntPtr h);
     [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr h);

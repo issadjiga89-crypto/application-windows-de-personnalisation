@@ -150,6 +150,8 @@ static class Program
         Bg["apps"] = a => ShellApi.Apps();
         Bg["icon"] = a => ShellApi.Icon(S(a, "path"), I(a, "size", 128));
         Bg["files"] = a => ShellApi.Files(S(a, "q"), I(a, "max", 10));
+        Bg["sante"] = a => { var p = System.Diagnostics.Process.GetCurrentProcess(); return new D { ["gdi"] = N.GetGuiResources(p.Handle, 0), ["user"] = N.GetGuiResources(p.Handle, 1), ["mo"] = p.PrivateMemorySize64 / 1048576, ["fils"] = p.Threads.Count, ["file"] = Slow.Count }; };
+        Bg["deskSelection"] = a => ShellApi.DeskSelection();
         Bg["where"] = a => Sys.Where();
         Bg["trash"] = a => ShellApi.Trash();
         Bg["emptyTrash"] = a => { N.SHEmptyRecycleBin(IntPtr.Zero, null, 0); return ShellApi.Trash(); };

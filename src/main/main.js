@@ -10,6 +10,7 @@ const { Config, DEFAULTS, clone } = require('./config');
 const { Native } = require('./native');
 const coffre = require('./coffre');
 const { Reseau } = require('./reseau');
+const { Souris } = require('./souris');
 const { Updater } = require('./updater');
 const { ACTIONS, ZONES, WINDOWS_PAGES } = require('./actions');
 const { score, calc, ENGINES, isUrl } = require('./search');
@@ -218,7 +219,7 @@ async function setUp() {
   if (!barOn()) destroy('bar');
   if (cf.dock.on && !alive(W.dock)) {
     W.dock = make('dock', 'dock.html', { focusable: false }); top(W.dock);
-    W.dock.setIgnoreMouseEvents(true, { forward: true });
+    W.dock.setIgnoreMouseEvents(true);
     W.dock.once('ready-to-show', () => showBar(W.dock)); shown.dock = true;
   }
   if (!cf.dock.on) destroy('dock');
@@ -230,11 +231,11 @@ async function setUp() {
   if (cf.capsule.on || !cf.general.hud) destroy('hud'); else if (!alive(W.hud)) { W.hud = make('hud', 'hud.html', { focusable: false }); top(W.hud); W.hud.setIgnoreMouseEvents(true); }
   if (cf.windows.genie && !alive(W.fx)) { W.fx = make('fx', 'fx.html', { focusable: false }); top(W.fx); W.fx.setIgnoreMouseEvents(true); }
   if (!cf.windows.genie) destroy('fx');
-  if (cf.capsule.on && !alive(W.capsule)) { W.capsule = make('capsule', 'capsule.html', { focusable: false }); top(W.capsule); W.capsule.setIgnoreMouseEvents(true, { forward: true }); W.capsule.once('ready-to-show', () => { showInactive(W.capsule); syncCapsule(true); }); }
+  if (cf.capsule.on && !alive(W.capsule)) { W.capsule = make('capsule', 'capsule.html', { focusable: false }); top(W.capsule); W.capsule.setIgnoreMouseEvents(true); W.capsule.once('ready-to-show', () => { showInactive(W.capsule); syncCapsule(true); }); }
   if (!cf.capsule.on) destroy('capsule');
   const wd = cf.widgets.on && widgets.length > 0;
   if (wd && !alive(W.widgets)) {
-    const w = (W.widgets = make('widgets', 'widgets.html', { focusable: false })); w.setIgnoreMouseEvents(true, { forward: true });
+    const w = (W.widgets = make('widgets', 'widgets.html', { focusable: false })); w.setIgnoreMouseEvents(true);
     w.once('ready-to-show', () => { showInactive(w); native.try('widgetLayer', { hwnd: hwnd(w) }); });
     // Après une saisie (note, tâche), les widgets retournent sous les fenêtres
     w.on('blur', () => { if (alive(w) && w.isFocusable()) { w.setFocusable(false); native.try('widgetLayer', { hwnd: hwnd(w) }); } });
@@ -461,7 +462,7 @@ let ap = null, apT, apN = 0;
 /** Vrai si la musique en cours vient de cette application. */
 const playsIn = (it, a) => { const x = String(a || '').toLowerCase().replace(/\.exe$/, ''), e = base(it.exe || it.target || '').toLowerCase(); return !!x && ((it.id || '').toLowerCase() === x || (e.length > 2 && (x === e || x.startsWith(e + '.') || x.includes('!' + e)))); };
 function closeApercu(now) {
-  apN++; if (!ap) return; ap = null; clearInterval(apT); native.try('thumbsOff'); send(W.apercu, 'apercu', null); send(W.dock, 'apercu', null); if (alive(W.apercu)) W.apercu.setIgnoreMouseEvents(true, { forward: true });
+  apN++; if (!ap) return; ap = null; clearInterval(apT); native.try('thumbsOff'); send(W.apercu, 'apercu', null); send(W.dock, 'apercu', null); if (alive(W.apercu)) W.apercu.setIgnoreMouseEvents(true);
   setTimeout(() => { if (!ap && alive(W.apercu)) W.apercu.hide(); }, now ? 0 : 170); rest('apercu'); pollPointer();
 }
 /** Une fenêtre d'appoint inutilisée depuis trois minutes est fermée : elle rend sa mémoire, et se rouvre à la demande. */
@@ -472,7 +473,7 @@ async function openApercu(key) {
   const it = model.items.find((i) => i.key === key); if (!it || !it.windows.length || !c().enabled || !c().dock.preview || overlay || drag || !shown.dock) return closeApercu(); if (ap && ap.key === key) return;
   const n = ++apN, gone = () => n !== apN || !c().enabled || !alive(W.dock) || !alive(W.apercu); clearTimeout(idles.apercu);
   // La marge transparente autour des cartes laisse passer la souris jusqu'au dock
-  if (!alive(W.apercu)) { W.apercu = make('apercu', 'apercu.html', { focusable: false }); top(W.apercu); W.apercu.setIgnoreMouseEvents(true, { forward: true }); await new Promise((r) => { W.apercu.webContents.once('did-finish-load', () => setTimeout(r, 90)); setTimeout(r, 2500); }); if (gone()) return; }
+  if (!alive(W.apercu)) { W.apercu = make('apercu', 'apercu.html', { focusable: false }); top(W.apercu); W.apercu.setIgnoreMouseEvents(true); await new Promise((r) => { W.apercu.webContents.once('did-finish-load', () => setTimeout(r, 90)); setTimeout(r, 2500); }); if (gone()) return; }
   const st = await native.try('look', { hwnds: it.windows.map((w) => w.hwnd) }, 1200), at = (h) => Array.isArray(st) && st.find((x) => x.hwnd === h); if (gone()) return;
   const b = disp().bounds, side = c().dock.position !== 'bottom', ws = it.windows.filter((w) => !at(w.hwnd) || at(w.hwnd).on); if (!ws.length) return closeApercu();
   const media = lastMedia && lastMedia.title && playsIn(it, lastMedia.app) ? lastMedia : null;
@@ -501,7 +502,7 @@ function watchApercu(cards) {
   if (!ap) return; if (overlay || (fg && fg.fullscreen) || !shown.dock) return closeApercu(); const p = screen.getCursorScreenPoint(), a = ap.box, i = ap.icon;
   const pont = ap.side ? { x: Math.min(a.x + a.width, i.x), y: i.y, width: Math.max(0, Math.max(i.x, a.x) - Math.min(a.x + a.width, i.x + i.width)), height: i.height } : { x: i.x - 14, y: a.y + a.height, width: i.width + 28, height: Math.max(0, i.y - a.y - a.height) };
   if (within(p, a, 5) || within(p, i, 4) || within(p, pont, 3)) ap.out = 0; else if (!ap.out) ap.out = Date.now(); else if (Date.now() - ap.out > 240) return closeApercu();
-  const on = within(p, a, 0); if (on !== ap.mouse && alive(W.apercu)) { ap.mouse = on; W.apercu.setIgnoreMouseEvents(!on, { forward: true }); }
+  const on = within(p, a, 0); if (on !== ap.mouse && alive(W.apercu)) { ap.mouse = on; W.apercu.setIgnoreMouseEvents(!on); }
   const k = cards.find((x) => within(p, { x: a.x + x.x, y: a.y + x.y, width: x.w, height: x.h }, 0)), h = k ? k.hwnd : 0; if (h !== ap.hover) { ap.hover = h; send(W.apercu, 'apercu-sur', h); }
 }
 async function useApercu(h, op) {
@@ -601,13 +602,21 @@ async function setShown(n, v) {
   // Posé sur une fenêtre, le verre doit montrer cette fenêtre et non le fond d'écran
   if (over) { const p = toPx(w.nacreRect || w.getBounds()); shot = await native.try('capture', { x: p.x, y: p.y, w: p.width, h: p.height, div: 1 }, 220); if (token[n] !== k || !alive(w)) return; }
   if (v) { showBar(w); if (overlay) w.moveTop(); }
-  if (n === 'bar') w.setIgnoreMouseEvents(!v, { forward: true });
+  if (n === 'bar') w.setIgnoreMouseEvents(!v);
   backed[n] = !!shot; send(w, 'shown', { v, over, shot });
   if (n === 'bar') { barSeen = v; syncCapsule(); } raise(); if (v) follow(n);
 }
 /** La capsule reste toujours devant la barre, et bouge en même temps qu'elle. */
 let barSeen = true;
 function raise() { if (alive(W.capsule) && W.capsule.isVisible()) W.capsule.moveTop(); }
+// ── Souris : ce qui est dessiné la reçoit, le reste la laisse passer ──
+const tient = { dock: false, widgets: false }; let capRect = null; const plus = (b, r, m = 0) => ({ x: b.x + r.x - m, y: b.y + r.y - m, w: r.w + 2 * m, h: r.h + 2 * m }), boite = (b) => ({ x: b.x, y: b.y, w: b.width, h: b.height });
+const TAILLE = { s: [158, 158], m: [330, 158], l: [330, 330] };
+const souris = new Souris({ pos: () => screen.getCursorScreenPoint(), log, zones: {
+  dock: () => { if (!alive(W.dock)) return null; const b = W.dock.getBounds(); return { w: W.dock, b: boite(b), tient: tient.dock, r: shown.dock ? Object.keys(dockRects).filter((k) => k.startsWith('@bloc')).map((k) => plus(b, dockRects[k], 4)) : [] }; },
+  widgets: () => { if (!alive(W.widgets)) return null; const b = W.widgets.getBounds(); return { w: W.widgets, b: boite(b), tient: tient.widgets || W.widgets.isFocused(), r: widgets.map((i) => { const [w, h] = TAILLE[i.size] || TAILLE.s; return { x: b.x + Math.max(0, Math.min(b.width - w, i.x)), y: b.y + Math.max(0, Math.min(b.height - h, i.y)), w, h: i.data && i.data.plie ? 50 : h }; }) }; },
+  capsule: () => { if (!alive(W.capsule)) return null; const b = W.capsule.getBounds(); return { w: W.capsule, b: boite(b), tient: false, r: capShow && capRect ? [plus(b, capRect)] : [] }; }
+} });
 let rangeBarre = false, pollT, holdAt = 0; const dwell = { bar: 0, dock: 0 };
 function wanted(n, p, b, full) {
   const k = c()[n], mode = k.hide, on = shown[n];
@@ -622,15 +631,21 @@ function wanted(n, p, b, full) {
   if (d > 1 || (n === 'bar' && cover.bar && p.x > b.x + b.width - 170)) return (dwell[n] = 0, false);
   if (!dwell[n]) dwell[n] = Date.now(); return Date.now() - dwell[n] >= (n === 'bar' ? 170 : 90);
 }
+/** Une erreur passagère ne doit jamais arrêter cette surveillance : elle est notée, et le tour suivant a lieu. */
+let pollErr = 0;
 function pollPointer() {
   clearTimeout(pollT); if (quitting) return; let next = 250;
+  try { next = pollTour(); } catch (e) { if (pollErr++ < 20) log('surveillance', e.stack); } finally { clearTimeout(pollT); pollT = setTimeout(pollPointer, next || 250); }
+}
+function pollTour() {
+  let next = 250;
   if (c().enabled && (alive(W.bar) || alive(W.dock))) {
     const full = !!(fg && fg.fullscreen), p = screen.getCursorScreenPoint(), b = disp().bounds;
     for (const n of ['bar', 'dock']) if ((n === 'bar' ? barOn() : c().dock.on) && alive(W[n]) && !(peek && n === 'dock')) { const v = drag && !full ? shown[n] : wanted(n, p, b, full); if (v !== shown[n]) { if (!v) dwell[n] = 0; setShown(n, v); } if (c()[n].hide === 'always' || cover[n]) next = 50; }
     if (full) next = 250; syncCapsule();
     if (Date.now() - holdAt > 1000) { holdAt = Date.now(); holdPlaces(); follow('bar'); follow('dock'); }
   }
-  pollT = setTimeout(pollPointer, next);
+  return next;
 }
 // ── Fenêtres nouvellement ouvertes : ramenées dans l'écran si elles en débordent ──
 let known = null;
@@ -1076,7 +1091,8 @@ function registerShortcuts() {
       shortcutState[s.id] = ok ? 'ok' : 'pris';
     }
     // Sortie de secours, toujours disponible
-    try { globalShortcut.register('Control+Alt+Shift+Q', () => app.quit()); } catch { /* déjà pris */ }
+    let ok = false; try { ok = globalShortcut.register('Control+Shift+Q', () => app.quit()); } catch { /* déjà pris */ }
+    if (!ok) try { globalShortcut.register('Control+Alt+Shift+Q', () => app.quit()); } catch { /* déjà pris */ }
   }
   send(W.settings, 'shortcut-state', shortcutState);
 }
@@ -1170,7 +1186,7 @@ const api = {
   'dock-click': ({ key, mod }) => clickItem(key, mod),
   'dock-rects': (r) => { dockRects = r; updateCover(); },
   apercu: (key) => (key ? openApercu(key) : undefined), 'apercu-do': ({ hwnd: h, op }) => useApercu(h, op),
-  'dock-mouse': (over) => { if (alive(W.dock)) W.dock.setIgnoreMouseEvents(!over, { forward: true }); },
+  'dock-mouse': (over) => souris.dit('dock', over), 'dock-tient': (v) => { tient.dock = !!v; }, 'widgets-tient': (v) => { tient.widgets = !!v; }, 'capsule-rect': (x) => { capRect = x; },
 /** Nouvel ordre, de gauche à droite. Une application ouverte posée parmi les autres est gardée ; « Applications » se place aussi. */
   'dock-order': (keys) => {
     const old = c().dock.pins || [], id = (p) => p.id || p.exe, l = [], at = keys.indexOf('@apps');
@@ -1211,10 +1227,12 @@ const api = {
   ctx: ({ kind, x, y, up, side }, w) => { const b = w.getBounds(), d = disp().bounds; return act(kind === 'winx' ? 'winx' : 'taskbar-menu', { x: x + b.x - d.x, y: y + b.y - d.y, up, side }); },
   /** Rangement de la barre : elle reste à l'écran, et la capsule s'efface pour laisser la place. */
   'bar-range': async (v) => { closeOverlay(false); if (!c().bar.on) setConfig({ bar: { on: true } }); rangeBarre = !!v; if (v && !barOn()) { hud({ icon: 'bar', text: 'La barre est dans le dock', sub: 'Choisis le dock Classique pour la ranger.' }, 3500); rangeBarre = false; return false; } await sleep(alive(W.bar) ? 60 : 900); syncCapsule(true); pollPointer(); send(W.bar, 'bar-range', rangeBarre); if (v) hud({ icon: 'bar', text: 'Glisse les éléments', sub: 'Un clic cache ou remet. Puis Terminé.' }, 3600); return true; },
+  /** Icônes choisies sur le bureau : Windows ne donne pas toujours les fichiers quand on en glisse plusieurs à la fois. */
+  'bureau-choix': async () => { const l = await native.try('deskSelection', {}, 4000); return Array.isArray(l) ? l.filter((p) => typeof p === 'string') : []; },
   'bar-origine': () => setConfig({ bar: { left: [...DEFAULTS.bar.left], right: [...DEFAULTS.bar.right] } }),
-  'widgets-mouse': (v) => { if (alive(W.widgets) && !W.widgets.isFocused()) W.widgets.setIgnoreMouseEvents(!v, { forward: true }); },
+  'widgets-mouse': (v) => souris.dit('widgets', v),
   'widgets-type': (on) => { const w = W.widgets; if (!alive(w)) return; if (on) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); },
-  'capsule-mouse': (v) => { if (alive(W.capsule)) W.capsule.setIgnoreMouseEvents(!v, { forward: true }); },
+  'capsule-mouse': (v) => souris.dit('capsule', v),
   'capsule-boot': () => ({ media: lastMedia, timer: timer.view() }),
   notes: () => ({ ok: notesOk, list: allNotes().map(withIcon) }),
   update: () => updView(), 'update-check': async () => { await updRun(true); return updView(); }, 'update-get': async () => { await updRun(true, true); return updView(); }, 'update-install': () => updInstall(true),
@@ -1346,7 +1364,10 @@ app.whenReady().then(async () => {
     await apply().catch((e) => log('apply', e.stack));
     if (!fg) { const f = await native.try('foreground'); if (f) onFg(f); }
   });
-  native.start();
+  native.start(); souris.start();
+  // Carnet de santé : de quoi comprendre un ralentissement qui n'arrive qu'après des heures
+  setInterval(async () => { if (!c().enabled) return; const h = await native.try('sante', {}, 8000), m = app.getAppMetrics(); log('santé', `Nacre ${Math.round(m.reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize), 0) / 1024)} Mo`, h ? `moteur ${h.mo} Mo, objets ${h.gdi}/${h.user}, fils ${h.fils}, file ${h.file}` : 'moteur muet', `libre ${Math.round(os.freemem() / 1048576)} Mo`);
+    if (h && (h.gdi > 6000 || h.user > 6000)) { log('santé', 'moteur relancé'); try { native.p && native.p.kill(); } catch { /* déjà parti */ } } }, 10 * 60000);
   try { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '../ui/icon.png')).resize({ width: 32, height: 32 })); tray.setToolTip('Nacre'); tray.on('click', () => openSettings()); refreshTray(); } catch (e) { log('zone de notification', e.message); }
   if (!c().welcomed || !(process.argv.includes('--demarrage') || process.argv.includes('--updated'))) openSettings();
 

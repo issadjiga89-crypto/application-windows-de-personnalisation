@@ -62,7 +62,7 @@ function info() {
   if (stat.h !== h) { stat.h = h; stat.innerHTML = h; G && (G.dirty = true); }
   const d = new Date(), k = store.scene.config.bar, c = `<b>${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', hour12: !k.h24 })}</b><small>${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}</small>`; if (clockEl.h !== c) { clockEl.h = c; clockEl.innerHTML = c; }
 }
-function report() { clearTimeout(rt); rt = setTimeout(() => { const o = {}; for (const [k, e] of els) { const r = e.getBoundingClientRect(); o[k] = { x: r.x, y: r.y, w: r.width, h: r.height }; } o['@dock'] = zone(); api('dock-rects', o); }, 120); }
+function report() { clearTimeout(rt); rt = setTimeout(() => { const o = {}; for (const [k, e] of els) { const r = e.getBoundingClientRect(); o[k] = { x: r.x, y: r.y, w: r.width, h: r.height }; } o['@dock'] = zone(); (lay() === 'full' ? [wrap] : [...wrap.children]).forEach((b, n) => { if (b.hidden) return; const q = b.getBoundingClientRect(); o['@bloc' + n] = { x: q.x, y: shown ? q.y : 1e5, w: q.width, h: q.height + (vert() ? 0 : dims().gap) }; }); api('dock-rects', o); }, 120); }
 // Loupe : la taille suit la distance au pointeur, avec un ressort amorti
 function kick() { if (!raf) raf = requestAnimationFrame(frame); }
 function frame() {
@@ -103,7 +103,7 @@ addEventListener('mousemove', (e) => {
   const t = dock.down; if (!t) return; if (e.isTrusted && !(e.buttons & 1)) { if (++sans < 4) return; sans = 0; return lache(e); } sans = 0; // relâché hors de l'écran : confirmé par plusieurs mouvements, un seul peut être une erreur
   if (drag || !mobile(t.it) || t.parentNode !== dock || Math.hypot(e.clientX - t.down.x, e.clientY - t.down.y) <= 6) return;
   if (vu) api('apercu-do', { op: 'off' });
-  drag = { t, g: t.cloneNode(true), from: [...dock.children] }; drag.g.id = 'ghost'; drag.g.removeAttribute('data-key'); drag.g.style.setProperty('--w', S0 * 1.14 + 'px'); drag.g.style.setProperty('--pl', 0); document.body.append(drag.g); t.classList.add('drag'); document.body.classList.add('tient'); moveDrag(e);
+  drag = { t, g: t.cloneNode(true), from: [...dock.children] }; drag.g.id = 'ghost'; drag.g.removeAttribute('data-key'); drag.g.style.setProperty('--w', S0 * 1.14 + 'px'); drag.g.style.setProperty('--pl', 0); document.body.append(drag.g); api('dock-tient', true); t.classList.add('drag'); document.body.classList.add('tient'); moveDrag(e);
 });
 /** Fin de la partie gardée : le premier trait, ou la corbeille. */
 const fin = () => { const l = [...dock.children].filter((c) => c !== drag.t), n = l.findIndex((c) => c.it.sep || c.it.key === '@trash'); return n < 0 ? l.length : n; };
@@ -119,7 +119,7 @@ function moveDrag(e) {
   for (const [c, a] of was) { const b = c.getBoundingClientRect(), x = a.x - b.x, y = a.y - b.y; if (Math.abs(x) + Math.abs(y) > 0.5) c.animate([{ translate: `${x}px ${y}px` }, { translate: '0 0' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
 }
 function pose(non) {
-  const d = drag, t = d.t; drag = null; d.g.remove(); t.classList.remove('drag'); document.body.classList.remove('tient'); setTimeout(render, 300);
+  const d = drag, t = d.t; drag = null; api('dock-tient', false); d.g.remove(); t.classList.remove('drag'); document.body.classList.remove('tient'); setTimeout(render, 300);
   if (non) return render(); if (d.out) return api('pin', { key: t.it.key, on: false }); const l = [...dock.children]; if (l.every((c, i) => c === d.from[i])) return;
   const e = l.findIndex((c) => c.it.sep || c.it.key === '@trash'), garde = (e < 0 ? l : l.slice(0, e)).map((c) => c.it.key); suite = (e < 0 ? [] : l.slice(e)).filter((c) => !c.it.sep && c.it.key[0] !== '@').map((c) => c.it.key);
   if (garde.includes(t.it.key)) api('dock-order', garde);
