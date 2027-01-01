@@ -9,7 +9,7 @@ C.fg = boot.fg; status = boot.status || {};
 setModel(boot.model);
 /** Transparente sur le bureau, en verre dès qu'elle passe devant une fenêtre. */
 function surface() { const fl = store.scene.barMode === 'float', g = !fl && (over || store.scene.config.bar.style !== 'clear'), el = $('#bar'); document.body.classList.toggle('float', fl); for (const x of [$('#left'), $('#right')]) if (fl) x.dataset.glass = 'panel'; else delete x.dataset.glass; if (g) el.dataset.glass = 'bar'; else delete el.dataset.glass; el.classList.toggle('pose', over); G && (G.dirty = true); }
-let drawn = '', range = false, tient = null, meteo = null, mem = null;
+let drawn = '', range = false, sans = 0, tient = null, meteo = null, mem = null;
 const NOMS = { logo: 'Menu Nacre', app: 'Application active', menus: 'Menus', media: 'Musique', battery: 'Batterie', tray: 'Icônes cachées', bluetooth: 'Bluetooth', sound: 'Son', network: 'Réseau', spotlight: 'Recherche', control: 'Centre de contrôle', notifs: 'Notifications', clock: 'Date et heure', meteo: 'Météo', memoire: 'Mémoire' };
 /** Chaque élément de la barre. `range` : on les range, donc même un élément vide se montre. */
 const PIECES = {
@@ -46,7 +46,7 @@ addEventListener('mousedown', (e) => {
   const t = e.target.closest('.bi'); if (t) { tient = { t, x: e.clientX, d: e.clientX - t.getBoundingClientRect().x, on: false }; }
 }, true);
 addEventListener('mousemove', (e) => {
-  const d = tient; if (!d) return; if (e.isTrusted && !(e.buttons & 1)) return lacher(); if (!d.on) { if (Math.abs(e.clientX - d.x) < 5) return; d.on = true; d.t.classList.add('pris'); d.t.classList.remove('off'); }
+  const d = tient; if (!d) return; if (e.isTrusted && !(e.buttons & 1)) { if (++sans < 4) return; sans = 0; return lacher(); } sans = 0; if (!d.on) { if (Math.abs(e.clientX - d.x) < 5) return; d.on = true; d.t.classList.add('pris'); d.t.classList.remove('off'); }
   const Lb = $('#left').getBoundingClientRect(), Rb = $('#right').getBoundingClientRect(), dans = e.clientX < (Lb.right + Rb.x) / 2 ? $('#left') : $('#right'), fini = $('#fini');
   d.t.style.translate = ''; const l = [...dans.querySelectorAll('.bi')].filter((x) => x !== d.t), av = l.find((x) => { const r = x.getBoundingClientRect(); return x.offsetLeft + r.width / 2 > e.clientX; }) || (dans.id === 'left' ? fini : null);
   if (d.t.nextElementSibling !== av || d.t.parentNode !== dans) { const was = new Map([...document.querySelectorAll('.bi')].filter((x) => x !== d.t).map((x) => [x, x.getBoundingClientRect().x])); dans.insertBefore(d.t, av); for (const [x, a] of was) { const dx = a - x.getBoundingClientRect().x; if (Math.abs(dx) > 0.5) x.animate([{ translate: dx + 'px' }, { translate: '0px' }], { duration: 170, easing: 'ease-out' }); } }

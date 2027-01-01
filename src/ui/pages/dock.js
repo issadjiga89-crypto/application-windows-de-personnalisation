@@ -3,6 +3,10 @@ import { icon, art, LOGO, esc, corbeille, plein } from '../lib/icons.js';
 import { C, setModel, appName, MENUS, shownMenus } from '../lib/menus.js';
 import { net, btOn, volIcon, batHtml, battery } from '../lib/status.js';
 const wrap = $('#wrap'), dock = $('#dock'), start0 = $('#start'), folders = $('#folders'), stat = $('#stat'), clockEl = $('#clock'), appm = $('#appm'), tip = $('#tip'), els = new Map(); let model, G, shown = true, ptr = null, over = false, sizes = new Map(), raf = 0, drag = null, rt, hot = null, status = {}, bat = null, S0 = 0, rest = null;
+// Tout ce dont le premier dessin a besoin est défini avant lui
+/** Ordre choisi pour les applications ouvertes qui ne sont pas gardées dans le dock, le temps de la séance. */
+const taille = (o) => (o >= 1e9 ? (o / 1e9).toFixed(1).replace('.', ',') + ' Go' : o >= 1e6 ? Math.round(o / 1e6) + ' Mo' : Math.max(1, Math.round(o / 1e3)) + ' Ko');
+let suite = []; const rang = (i) => { const n = suite.indexOf(i.key); return n < 0 ? 999 : n; };
 const dims = () => store.scene.dims || { layout: 'classic', s: cfg().size, t: cfg().size + 22, gap: cfg().gap }, lay = () => dims().layout;
 const cfg = () => store.scene.config.dock, vert = () => cfg().position !== 'bottom';
 const merged = () => store.scene.barMode === 'dock'; let openV = null;
@@ -10,9 +14,6 @@ const { boot, glass } = await start({
   scene: (s) => { const k = s.config.dock, b = document.body; b.className = `dock ${k.position} l-${lay()} ${k.icons} ${shown ? '' : 'away'}`; const st = document.documentElement.style; st.setProperty('--gap', dims().gap + 'px'); st.setProperty('--sp', k.spacing + 'px'); if (model && G) { surfaces(); info(); render(); } kick(); }
 });
 G = glass; model = boot.model; setModel(model); C.fg = boot.fg; status = boot.status || {}; surfaces(); info(); render();
-/** Ordre choisi pour les applications ouvertes qui ne sont pas gardées dans le dock, le temps de la séance. */
-const taille = (o) => (o >= 1e9 ? (o / 1e9).toFixed(1).replace('.', ',') + ' Go' : o >= 1e6 ? Math.round(o / 1e6) + ' Mo' : Math.max(1, Math.round(o / 1e3)) + ' Ko');
-let suite = []; const rang = (i) => { const n = suite.indexOf(i.key); return n < 0 ? 999 : n; };
 function list() {
   const k = cfg(), l = [], isl = lay() === 'islands', full = lay() === 'full', fo = []; const pins = model.items.filter((i) => i.pinned), run = model.items.filter((i) => !i.pinned).sort((a, b) => rang(a) - rang(b));
   const APPS = { key: '@apps', name: 'Applications', glyph: 'apps' }, TRASH = { key: '@trash', name: 'Corbeille', glyph: 'trash', full: model.trash ? plein(model.trash.count, model.trash.size) : 0 };
@@ -96,10 +97,10 @@ addEventListener('mousemove', (e) => {
 });
 document.addEventListener('mouseleave', () => { if (!drag) { ptr = null; setOver(false); } });
 // Clic, glisser pour ranger dans l'ordre voulu, glisser dehors pour retirer
-const mobile = (it) => it && !it.sep && (it.key[0] !== '@' || it.key === '@apps');
+let sans = 0; const mobile = (it) => it && !it.sep && (it.key[0] !== '@' || it.key === '@apps');
 wrap.addEventListener('mousedown', (e) => { const t = e.target.closest('.it'); if (!t || e.button) return; drag = null; t.down = { x: e.clientX, y: e.clientY }; dock.down = t; });
 addEventListener('mousemove', (e) => {
-  const t = dock.down; if (!t) return; if (e.isTrusted && !(e.buttons & 1)) return lache(e); // bouton relâché hors de l'écran
+  const t = dock.down; if (!t) return; if (e.isTrusted && !(e.buttons & 1)) { if (++sans < 4) return; sans = 0; return lache(e); } sans = 0; // relâché hors de l'écran : confirmé par plusieurs mouvements, un seul peut être une erreur
   if (drag || !mobile(t.it) || t.parentNode !== dock || Math.hypot(e.clientX - t.down.x, e.clientY - t.down.y) <= 6) return;
   if (vu) api('apercu-do', { op: 'off' });
   drag = { t, g: t.cloneNode(true), from: [...dock.children] }; drag.g.id = 'ghost'; drag.g.removeAttribute('data-key'); drag.g.style.setProperty('--w', S0 * 1.14 + 'px'); drag.g.style.setProperty('--pl', 0); document.body.append(drag.g); t.classList.add('drag'); document.body.classList.add('tient'); moveDrag(e);

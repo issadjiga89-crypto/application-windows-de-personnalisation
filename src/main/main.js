@@ -99,6 +99,7 @@ function dockBounds() {
 }
 
 // ───────────────────────── Fenêtres ─────────────────────────
+let dockMuet = false;
 function make(name, page, o = {}) {
   const w = new BrowserWindow({
     show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, minimizable: false, maximizable: false,
@@ -109,6 +110,12 @@ function make(name, page, o = {}) {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   w.pret = false; w.garde = new Map(); w.webContents.on('did-start-loading', () => { w.pret = false; });
+  // Une page qui s'arrête sur une erreur ne plante pas : elle reste vide. On la recharge ; si le dock insiste, la barre des tâches de Windows revient.
+  let notes = 0, muetT; w.webContents.on('did-start-loading', () => clearTimeout(muetT)); w.webContents.on('console-message', (e) => { if (/Uncaught/.test(e.message) && notes++ < 5) log('page', name, e.message.slice(0, 200) + ` (${String(e.sourceId || '').split('/').pop()}:${e.lineNumber})`); });
+  w.webContents.on('did-finish-load', () => { clearTimeout(muetT); muetT = setTimeout(() => {
+    if (quitting || w.isDestroyed() || w.pret || w.webContents.isLoading() || !/^(bar|dock|capsule|widgets|overlay)$/.test(name)) return; w.muette = (w.muette || 0) + 1; log('page', name, 'muette, essai', w.muette);
+    if (w.muette < 3) return w.webContents.reload(); if (name === 'dock') { dockMuet = true; w.hide(); native.try('taskbar', { hide: false }); }
+  }, process.env.NACRE_MUETTE || 20000); });
   // Une page qui plante est rechargée ; si elle insiste, on espace les essais au lieu de s'acharner
   w.webContents.on('render-process-gone', (_e, d) => {
     log('page', name, d.reason); if (quitting || w.isDestroyed()) return; if (name === 'overlay') closeOverlay(false); if (name === 'settings') endRecording();
@@ -236,7 +243,7 @@ async function setUp() {
   layout(); ignoreOwn();
   const sf = disp().scaleFactor, res = Math.round(dockReserve() * sf), pos = cf.dock.position, off = () => redo || !c().enabled;
   pushDock(true); native.try('lights', { on: cf.windows.lights, round: cf.windows.round, pid: process.pid }); syncWalls();
-  await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek }); if (off()) return;
+  await native.try('taskbar', { hide: cf.general.taskbar === 'hide' && !peek && !dockMuet }); if (off()) return;
   await native.try('reserve', { top: Math.round(barReserve() * sf), bottom: pos === 'bottom' ? res : 0, left: pos === 'left' ? res : 0, right: pos === 'right' ? res : 0 });
   await shiftIcons();
   if (off()) return; layout(); setTimeout(holdPlaces, 400);
@@ -1152,7 +1159,7 @@ function keepUndo(key) {
 }
 const FOLDERS = { home: 'home', desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
 const api = {
-  pret: (_a, w) => { w.pret = true; const l = [...w.garde]; w.garde.clear(); for (const [ch, d] of l) send(w, ch, d); },
+  pret: (_a, w) => { w.pret = true; w.muette = 0; const l = [...w.garde]; w.garde.clear(); for (const [ch, d] of l) send(w, ch, d); },
   boot: (_a, w) => { for (const k of ['scene', 'config', 'status', 'fg', 'dock', 'shortcut-state', 'pro', 'vu']) w.garde.delete(k); return { pro: pro ? pro.view() : null, scene: scene(w), actions: ACTIONS, zones: ZONES, layouts: LAYOUTS, walls: WALLS, status, fg, model, shortcutState, vu: w.isVisible() && !w.isMinimized(), version: app.getVersion(), mock: native.mock, engines: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) }; },
   set: (p) => { keepUndo(Object.keys(p || {}).map((k) => k + '.' + Object.keys((p[k] && typeof p[k] === 'object' && !Array.isArray(p[k]) && p[k]) || {})).join()); setConfig(p); return c(); },
   undo: () => { const u = undos.pop(); if (!u) return 0; undoKey = ''; let p = JSON.parse(u); for (const k of ['v', 'enabled', 'welcomed', 'tour']) delete p[k]; if (pro) p = pro.allow(p) || {}; cfg.set(p); syncClock(); onConfig(true); return undos.length + 1; },
